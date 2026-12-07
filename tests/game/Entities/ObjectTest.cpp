@@ -218,3 +218,137 @@ TEST_CASE("Cooldown: GetExpireTime reports a category-only cooldown's expiry", "
     TimePoint const expire = CategoryOnlyExpiry(s, found);
     CHECK(expire == SimClock::Epoch + 30s);                 // reads as TimePoint() today
 }
+
+namespace
+{
+    TimePoint const Start = TimePoint(std::chrono::hours(1));
+
+    // The category rows AddCooldown looks up: 7 ordinary, 8 a category that locks every spell.
+    struct CooldownCategories
+    {
+            ScopedDbcRows<SpellCategoryEntry> m_rows {sSpellCategory, {{7, 0}, {8, uint32(SpellCategoryFlags::CooldownIsGlobal)}}};
+    };
+}
+
+TEST_CASE("CooldownData: a spell cooldown ends at its duration", "[unit][cooldown]")
+{
+    CooldownData const data(Start, 100, 10'000, 0, 0);
+
+    CHECK_FALSE(data.IsSpellCDExpired(Start + 9'999ms));
+    CHECK(data.IsSpellCDExpired(Start + 10s));
+    CHECK(data.IsCatCDExpired(Start));    // no category is always expired
+    TimePoint expire;
+    REQUIRE(data.GetSpellCDExpireTime(expire));
+    CHECK(expire == Start + 10s);
+}
+
+TEST_CASE("CooldownData: no duration is expired at once", "[unit][cooldown]")
+{
+    CooldownData const data(Start, 100, 0, 7, 0);
+
+    CHECK(data.IsSpellCDExpired(Start));
+    CHECK(data.IsCatCDExpired(Start));    // a category with no duration never starts
+}
+
+TEST_CASE("CooldownData: a permanent cooldown never expires and has no expiry time", "[unit][cooldown]")
+{
+    CooldownData const data(Start, 100, 10'000, 7, 10'000, 0, true);
+
+    CHECK_FALSE(data.IsSpellCDExpired(Start + std::chrono::hours(24)));
+    CHECK_FALSE(data.IsCatCDExpired(Start + std::chrono::hours(24)));
+    TimePoint expire;
+    CHECK_FALSE(data.GetSpellCDExpireTime(expire));
+    CHECK_FALSE(data.GetCatCDExpireTime(expire));
+}
+
+TEST_CASE("CooldownContainer: adding a spell twice keeps one cooldown with the new duration", "[unit][cooldown]")
+{
+    CooldownContainer cooldowns;
+
+    cooldowns.AddCooldown(Start, 100, 10'000);
+    cooldowns.AddCooldown(Start, 100, 2'000);
+
+    CHECK(cooldowns.size() == 1);
+    TimePoint expire;
+    REQUIRE(cooldowns.FindBySpellId(100)->second->GetSpellCDExpireTime(expire));
+    CHECK(expire == Start + 2s);
+}
+
+TEST_CASE("CooldownContainer: the first spell of a category owns the category cooldown", "[unit][cooldown]")
+{
+    CooldownCategories categories;
+    CooldownContainer cooldowns;
+
+    cooldowns.AddCooldown(Start, 100, 0, 7, 30'000);
+    cooldowns.AddCooldown(Start + 5s, 101, 0, 7, 30'000);
+
+    auto const owner = cooldowns.FindByCategory(7);
+    REQUIRE(owner != cooldowns.end());
+    CHECK(owner->second->GetSpellId() == 100);
+    CHECK(cooldowns.FindBySpellId(101)->second->GetCategory() == 0);
+    TimePoint expire;
+    REQUIRE(owner->second->GetCatCDExpireTime(expire));
+    CHECK(expire == Start + 35s);    // the second cast restarts the category on its owner
+}
+
+TEST_CASE("CooldownContainer: a CooldownIsGlobal category sets the global cooldown", "[unit][cooldown]")
+{
+    CooldownCategories categories;
+    CooldownContainer cooldowns;
+
+    cooldowns.AddCooldown(Start, 100, 0, 8, 5'000);
+
+    TimePoint at = Start + 4'999ms;
+    CHECK_FALSE(cooldowns.IsGlobalCooldownExpired(at));
+    at = Start + 5s;
+    CHECK(cooldowns.IsGlobalCooldownExpired(at));
+    CHECK(cooldowns.FindByCategory(8) == cooldowns.end());    // not kept as a category
+}
+
+TEST_CASE("CooldownContainer: Update removes what has expired", "[unit][cooldown]")
+{
+    CooldownCategories categories;
+    CooldownContainer cooldowns;
+    cooldowns.AddCooldown(Start, 100, 10'000);              // spell only
+    cooldowns.AddCooldown(Start, 101, 60'000, 7, 5'000);    // long spell, short category
+
+    cooldowns.Update(Start + 5s);
+    CHECK(cooldowns.size() == 2);
+    CHECK(cooldowns.FindByCategory(7) == cooldowns.end());    // the category ended, the spell did not
+    CHECK(cooldowns.FindBySpellId(101)->second->GetCategory() == 0);
+
+    cooldowns.Update(Start + 10s);
+    CHECK(cooldowns.FindBySpellId(100) == cooldowns.end());
+    CHECK(cooldowns.size() == 1);
+}
+
+TEST_CASE("CooldownContainer: Update keeps a permanent cooldown", "[unit][cooldown]")
+{
+    CooldownContainer cooldowns;
+    cooldowns.AddCooldown(Start, 100, 1'000, 0, 0, 0, true);
+
+    cooldowns.Update(Start + std::chrono::hours(24));
+
+    CHECK(cooldowns.size() == 1);
+}
+
+TEST_CASE("CooldownContainer: removing by spell or by category", "[unit][cooldown]")
+{
+    CooldownCategories categories;
+    CooldownContainer cooldowns;
+    cooldowns.AddCooldown(Start, 100, 10'000, 7, 30'000);
+
+    SECTION("by spell drops the cooldown and its category")
+    {
+        cooldowns.RemoveBySpellId(100);
+        CHECK(cooldowns.IsEmpty());
+        CHECK(cooldowns.FindByCategory(7) == cooldowns.end());
+    }
+    SECTION("by category keeps the spell cooldown")
+    {
+        cooldowns.RemoveByCategory(7);
+        CHECK(cooldowns.size() == 1);
+        CHECK(cooldowns.FindByCategory(7) == cooldowns.end());
+        CHECK(cooldowns.FindBySpellId(100)->second->GetCategory() == 0);
+    }
+}
