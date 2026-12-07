@@ -393,6 +393,11 @@ if(BUILD_GAME_SERVER OR BUILD_LOGIN_SERVER OR BUILD_EXTRACTORS)
   add_subdirectory(src)
 endif()
 
+if(BUILD_TESTS AND BUILD_GAME_SERVER)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
 if(BUILD_EXTRACTORS)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
   set(BUILD_EXTRACTORS, OFF)
