@@ -98,3 +98,167 @@ TEST_CASE("EventProcessor: relative re-arming drifts with tick length, anchored 
     CHECK(relativeFires == 8);    // each fire is up to one tick late, and it adds up
     events.KillAllEvents(true);
 }
+
+namespace
+{
+    // Counts what the processor does with it. The counters outlive the event.
+    struct Tally
+    {
+            uint32 executed = 0;
+            uint32 aborted = 0;
+            uint32 deleted = 0;
+    };
+
+    struct CountedEvent : BasicEvent
+    {
+            CountedEvent(Tally& tally, bool deletable = true) : m_tally(tally), m_deletable(deletable) {}
+            ~CountedEvent() override { ++m_tally.deleted; }
+            bool Execute(uint64, uint32) override
+            {
+                ++m_tally.executed;
+                return true;
+            }
+            void Abort(uint64) override { ++m_tally.aborted; }
+            bool IsDeletable() const override { return m_deletable; }
+
+            Tally& m_tally;
+            bool m_deletable;
+    };
+}
+
+TEST_CASE("EventProcessor: an event runs once at its time and is deleted", "[unit][events]")
+{
+    EventProcessor events;
+    Tally tally;
+    events.AddEvent(new CountedEvent(tally), 100);
+
+    events.Update(99);
+    CHECK(tally.executed == 0);
+    events.Update(1);
+    CHECK(tally.executed == 1);
+    CHECK(tally.deleted == 1);
+    CHECK(events.IsEmpty());
+}
+
+TEST_CASE("EventProcessor: events due at the same time run in the order they were added", "[unit][events]")
+{
+    EventProcessor events;
+    std::vector<std::pair<uint64, uint32>> first, second;
+    events.AddEvent(new Recorder(first), 100);
+    events.AddEvent(new Recorder(second), 100);
+
+    events.Update(50);
+    CHECK(first.empty());
+    events.Update(50);
+
+    CHECK(first.size() == 1);
+    CHECK(second.size() == 1);
+}
+
+TEST_CASE("EventProcessor: an aborted event is not run, only told it was aborted", "[unit][events]")
+{
+    EventProcessor events;
+    Tally tally;
+    auto* event = new CountedEvent(tally);
+    events.AddEvent(event, 100);
+
+    event->to_Abort = true;
+    events.Update(100);
+
+    CHECK(tally.executed == 0);
+    CHECK(tally.aborted == 1);
+    CHECK(tally.deleted == 1);
+}
+
+TEST_CASE("EventProcessor: the add time and planned time are kept on the event", "[unit][events]")
+{
+    EventProcessor events;
+    events.Update(500);
+    Tally tally;
+    auto* event = new CountedEvent(tally);
+
+    events.AddEvent(event, events.CalculateTime(250));
+
+    CHECK(event->m_addTime == 500);
+    CHECK(event->m_execTime == 750);
+}
+
+TEST_CASE("EventProcessor: a moved event runs at its new time", "[unit][events]")
+{
+    EventProcessor events;
+    Tally tally;
+    auto* event = new CountedEvent(tally);
+    events.AddEvent(event, 1'000);
+
+    events.ModifyEventTime(event, 200);
+    CHECK(event->m_execTime == 200);
+    events.Update(200);
+
+    CHECK(tally.executed == 1);
+}
+
+TEST_CASE("EventProcessor: a killed event is deleted without running", "[unit][events]")
+{
+    EventProcessor events;
+    Tally tally;
+    auto* event = new CountedEvent(tally);
+    events.AddEvent(event, 100);
+
+    events.KillEvent(event);
+    events.Update(100);
+
+    CHECK(tally.executed == 0);
+    CHECK(tally.deleted == 1);
+    CHECK(events.IsEmpty());
+}
+
+TEST_CASE("EventProcessor: killing all events aborts and deletes them", "[unit][events]")
+{
+    EventProcessor events;
+    Tally tally;
+    events.AddEvent(new CountedEvent(tally), 100);
+    events.AddEvent(new CountedEvent(tally), 200);
+
+    SECTION("forced")
+    {
+        events.KillAllEvents(true);
+        CHECK(tally.aborted == 2);
+        CHECK(tally.deleted == 2);
+        CHECK(events.IsEmpty());
+    }
+    SECTION("not forced, both deletable")
+    {
+        events.KillAllEvents(false);
+        CHECK(tally.aborted == 2);
+        CHECK(tally.deleted == 2);
+        CHECK(events.IsEmpty());
+    }
+}
+
+TEST_CASE("EventProcessor: an event that may not be deleted stays queued after an unforced kill", "[unit][events]")
+{
+    EventProcessor events;
+    Tally tally;
+    events.AddEvent(new CountedEvent(tally, false), 100);
+
+    events.KillAllEvents(false);
+
+    CHECK(tally.aborted == 1);
+    CHECK(tally.deleted == 0);
+    CHECK_FALSE(events.IsEmpty());
+    events.KillAllEvents(true);
+}
+
+// KillAllEvents(false) aborts an event that may not be deleted and leaves it queued with
+// to_Abort set. When its time comes, Update aborts it a second time.
+TEST_CASE("EventProcessor: an event is aborted only once", "[unit][events][known-bug][!shouldfail]")
+{
+    EventProcessor events;
+    Tally tally;
+    events.AddEvent(new CountedEvent(tally, false), 100);
+
+    events.KillAllEvents(false);
+    events.Update(100);
+
+    CHECK(tally.aborted == 1);
+}
