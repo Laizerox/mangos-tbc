@@ -348,6 +348,7 @@ endif()
 
 # print out the results before continuing
 include(cmake/showoptions.cmake)
+include(cmake/coverage.cmake)
 
 if(NOT BUILD_GAME_SERVER AND NOT BUILD_LOGIN_SERVER AND NOT BUILD_EXTRACTORS AND NOT BUILD_DOCS AND NOT BUILD_RECASTDEMOMOD)
   message(FATAL_ERROR "You must select something to build!")

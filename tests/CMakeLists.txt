@@ -15,3 +15,25 @@ add_executable(test_game
 )
 target_link_libraries(test_game PRIVATE test_support Catch2::Catch2)
 
+
+if(COVERAGE)
+  # Runs every test once in one process, then writes an HTML report of the game, shared and
+  # framework code the tests reached. Third-party code and the tests themselves are left out.
+  set(COVERAGE_DIR ${CMAKE_BINARY_DIR}/coverage)
+  # A character that cannot be in a file name stands for the path separator, so the pattern
+  # works with "/" and "\" and needs no backslash, which CMake would read as an escape.
+  set(COVERAGE_IGNORE "(^|[^A-Za-z0-9_.-])(dep|_deps|tests)[^A-Za-z0-9_.-]")
+  add_custom_target(coverage
+    COMMAND ${CMAKE_COMMAND} -E rm -rf ${COVERAGE_DIR}
+    COMMAND ${CMAKE_COMMAND} -E env --modify PATH=path_list_prepend:${CMAKE_SOURCE_DIR}/dep/lib/${DEP_ARCH}_release
+            LLVM_PROFILE_FILE=${COVERAGE_DIR}/test_game.profraw $<TARGET_FILE:test_game> --allow-running-no-tests
+    COMMAND ${LLVM_PROFDATA} merge -sparse ${COVERAGE_DIR}/test_game.profraw -o ${COVERAGE_DIR}/test_game.profdata
+    COMMAND ${LLVM_COV} show $<TARGET_FILE:test_game> -instr-profile=${COVERAGE_DIR}/test_game.profdata
+            -format=html -output-dir=${COVERAGE_DIR}/html -show-line-counts-or-regions
+            -ignore-filename-regex=${COVERAGE_IGNORE}
+    COMMAND ${LLVM_COV} report $<TARGET_FILE:test_game> -instr-profile=${COVERAGE_DIR}/test_game.profdata
+            -ignore-filename-regex=${COVERAGE_IGNORE} -summary-only
+    COMMAND ${CMAKE_COMMAND} -E echo "Coverage report: ${COVERAGE_DIR}/html/index.html"
+    DEPENDS test_game
+    VERBATIM)
+endif()
