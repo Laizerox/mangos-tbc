@@ -21,6 +21,7 @@ add_executable(test_game
   game/Spells/SpellAurasTest.cpp
   game/Tools/FormulasTest.cpp
   shared/Util/ByteBufferTest.cpp
+  shared/Util/TimerTest.cpp
   shared/Util/UtilTest.cpp
   support/catch/Main.cpp
 )
