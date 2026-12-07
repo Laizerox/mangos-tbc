@@ -14,6 +14,7 @@ add_executable(test_game
   framework/Utilities/EventProcessorTest.cpp
   game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/boss_lucifron_test.cpp
   game/Entities/ObjectTest.cpp
+  game/Entities/ObjectGuidTest.cpp
   game/Maps/MapTest.cpp
   game/MotionGenerators/TargetedMovementGeneratorTest.cpp
   game/Server/OpcodesTest.cpp
