@@ -12,6 +12,10 @@ add_subdirectory(support)
 
 add_executable(test_game
   framework/Utilities/EventProcessorTest.cpp
+  game/Entities/ObjectTest.cpp
+  game/Maps/MapTest.cpp
+  game/MotionGenerators/TargetedMovementGeneratorTest.cpp
+  game/Spells/SpellAurasTest.cpp
   game/Tools/FormulasTest.cpp
   shared/Util/ByteBufferTest.cpp
   support/catch/Main.cpp
