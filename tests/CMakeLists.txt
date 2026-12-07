@@ -16,6 +16,8 @@ add_executable(test_game
   game/Entities/ObjectTest.cpp
   game/Maps/MapTest.cpp
   game/MotionGenerators/TargetedMovementGeneratorTest.cpp
+  game/Server/OpcodesTest.cpp
+  game/Server/WorldSessionTest.cpp
   game/Spells/SpellAurasTest.cpp
   game/Tools/FormulasTest.cpp
   shared/Util/ByteBufferTest.cpp
