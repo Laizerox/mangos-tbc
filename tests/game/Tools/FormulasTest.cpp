@@ -88,3 +88,133 @@ TEST_CASE("XP: gain for a kill", "[world][xp]")
         CHECK(MaNGOS::XP::Gain(&killer, &victim) == 285u);
     }
 }
+
+TEST_CASE("XP: a level difference is trivial past a gap that grows with level", "[unit][xp]")
+{
+    auto [unit, target, trivial] = GENERATE(table<uint32, uint32, bool>({
+        {4, 0, false},     // levels 0-9: more than 4 below
+        {5, 0, true},
+        {10, 5, false},    // levels 10-19: more than 5 below
+        {10, 4, true},
+        {25, 19, false},   // levels 20-29: more than 6 below
+        {25, 18, true},
+        {30, 23, false},   // levels 30-39: more than 7 below
+        {30, 22, true},
+        {40, 32, false},   // levels 40 and up: more than 8 below
+        {40, 31, true},
+        {10, 10, false},
+        {5, 10, false},    // a higher target is never trivial
+    }));
+    CAPTURE(unit, target);
+    CHECK(MaNGOS::XP::IsTrivialLevelDifference(unit, target) == trivial);
+}
+
+TEST_CASE("XP: the quest green range grows by one every five levels from 40", "[unit][xp]")
+{
+    auto [level, range] = GENERATE(table<uint32, uint32>({
+        {1, 4},
+        {9, 4},
+        {10, 5},
+        {20, 6},
+        {30, 7},
+        {40, 8},
+        {45, 9},
+        {50, 10},
+        {55, 11},
+        {60, 12},
+        {70, 12},
+    }));
+    CAPTURE(level);
+    CHECK(MaNGOS::XP::GetQuestGreenRange(level) == range);
+}
+
+TEST_CASE("XP: the gray level below which mobs give nothing", "[unit][xp]")
+{
+    auto [level, gray] = GENERATE(table<uint32, uint32>({
+        {5, 0},
+        {6, 1},     // 6 - 5 - 0
+        {10, 4},    // 10 - 5 - 1
+        {39, 31},   // 39 - 5 - 3
+        {40, 31},   // 40 - 1 - 8
+        {59, 47},   // 59 - 1 - 11
+        {60, 51},   // 60 - 9
+        {70, 61},
+    }));
+    CAPTURE(level);
+    CHECK(MaNGOS::XP::GetGrayLevel(level) == gray);
+}
+
+TEST_CASE("XP: the color of a mob level next to a player level", "[unit][xp]")
+{
+    auto [mob, color] = GENERATE(table<uint32, MaNGOS::XP::XPColorChar>({
+        {65, MaNGOS::XP::RED},
+        {64, MaNGOS::XP::ORANGE},
+        {63, MaNGOS::XP::ORANGE},
+        {62, MaNGOS::XP::YELLOW},
+        {58, MaNGOS::XP::YELLOW},
+        {57, MaNGOS::XP::GREEN},
+        {52, MaNGOS::XP::GREEN},
+        {51, MaNGOS::XP::GRAY},    // the gray level of 60
+    }));
+    CAPTURE(mob);
+    CHECK(MaNGOS::XP::GetColorCode(60, mob) == color);
+}
+
+// GetColorCode compares mob_level >= pl_level - 2 in uint32. At player level 1 the subtraction
+// wraps, so a mob of the player's own level is not yellow.
+TEST_CASE("XP: a mob of the player's own level is yellow at level 1", "[unit][xp][known-bug][!shouldfail]")
+{
+    CHECK(MaNGOS::XP::GetColorCode(1, 1) == MaNGOS::XP::YELLOW);
+}
+
+TEST_CASE("XP: the zero difference by level", "[unit][xp]")
+{
+    auto [level, zd] = GENERATE(table<uint32, uint32>({
+        {7, 5},
+        {8, 6},
+        {10, 7},
+        {12, 8},
+        {16, 9},
+        {20, 11},
+        {30, 12},
+        {40, 13},
+        {45, 14},
+        {50, 15},
+        {55, 16},
+        {60, 17},
+        {70, 17},
+    }));
+    CAPTURE(level);
+    CHECK(MaNGOS::XP::GetZeroDifference(level) == zd);
+}
+
+TEST_CASE("XP: the group rate by group size", "[unit][xp]")
+{
+    auto [count, rate] = GENERATE(table<uint32, float>({
+        {1, 1.0f},
+        {2, 1.0f},
+        {3, 1.166f},
+        {4, 1.3f},
+        {5, 1.4f},
+        {6, 0.7f},     // 1 - 6 * 0.05: a raid of six gets half of a group of five
+        {10, 0.5f},
+        {25, 0.01f},   // never below 0.01
+    }));
+    CAPTURE(count);
+    CHECK_THAT(MaNGOS::XP::xp_in_group_rate(count, false), Catch::Matchers::WithinAbs(rate, 0.0001f));
+}
+
+TEST_CASE("Honor: a kill at a level is worth the rounded-up curve", "[unit][honor]")
+{
+    // ceil(count * (-0.53177 + 0.59357 * e^((level + 23.54042) / 26.07859)))
+    auto [level, count, honor] = GENERATE(table<uint32, uint32, float>({
+        {1, 1, 1.0f},     // 0.989
+        {10, 1, 2.0f},    // 1.616
+        {30, 1, 5.0f},    // 4.093
+        {60, 1, 15.0f},   // 14.080
+        {70, 1, 21.0f},   // 20.908
+        {70, 3, 63.0f},   // 62.725
+    }));
+    CAPTURE(level, count);
+    CHECK(MaNGOS::Honor::hk_honor_at_level(level, count) == honor);
+}
