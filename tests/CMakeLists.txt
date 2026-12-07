@@ -11,10 +11,16 @@ endif()
 add_subdirectory(support)
 
 add_executable(test_game
+  framework/Utilities/EventProcessorTest.cpp
+  game/Tools/FormulasTest.cpp
+  shared/Util/ByteBufferTest.cpp
   support/catch/Main.cpp
 )
 target_link_libraries(test_game PRIVATE test_support Catch2::Catch2)
 
+include(Catch)
+# On Windows the MySQL and OpenSSL DLLs sit in dep/lib, not next to the executable.
+catch_discover_tests(test_game ADD_TAGS_AS_LABELS DL_PATHS "${CMAKE_SOURCE_DIR}/dep/lib/${DEP_ARCH}_release")
 
 if(COVERAGE)
   # Runs every test once in one process, then writes an HTML report of the game, shared and
