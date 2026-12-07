@@ -352,3 +352,58 @@ TEST_CASE("CooldownContainer: removing by spell or by category", "[unit][cooldow
         CHECK(cooldowns.FindBySpellId(100)->second->GetCategory() == 0);
     }
 }
+
+TEST_CASE("Cooldown: a global cooldown blocks only spells of its own category", "[world][cooldown]")
+{
+    CooldownScene s;
+    auto& bolt = s.scene.AddSpell(7001).SetGlobalCooldown(133, 1500ms);
+    auto& nova = s.scene.AddSpell(7002).SetGlobalCooldown(133, 1500ms);
+    auto& trinket = s.scene.AddSpell(7003).SetGlobalCooldown(0, 1500ms);
+
+    s.caster.StartCooldown(bolt);
+
+    CHECK_FALSE(s.CanCast(nova));
+    CHECK(s.CanCast(trinket));
+    s.scene.RunFor(1500ms);
+    CHECK(s.CanCast(nova));
+}
+
+namespace
+{
+    // A caster the map does not update, like an idle creature between its 500 to 1000 ms
+    // updates: nothing clears its global cooldown entry once it has run out.
+    struct IdleCaster
+    {
+            IdleCaster() { m_caster.SetActiveObjectState(false); }
+
+            Scene m_scene;
+            TestCreature& m_caster = m_scene.Creature("Caster").Spawn();
+            SpellRow& m_bolt = m_scene.AddSpell(7101).SetGlobalCooldown(133, 1500ms);
+    };
+}
+
+TEST_CASE("Cooldown: a global cooldown started after the cooldown update cleared the old one holds", "[world][cooldown]")
+{
+    IdleCaster idle;
+    idle.m_caster.StartCooldown(idle.m_bolt);
+    idle.m_scene.RunFor(2s);
+
+    idle.m_caster.UpdateCooldowns(World::GetCurrentClockTime());
+    idle.m_caster.StartCooldown(idle.m_bolt);
+
+    CHECK(idle.m_caster.HasGCD(&idle.m_bolt.GetEntry()));
+}
+
+// WorldObject::AddGCD inserts with emplace, which keeps an entry that is already there. An entry
+// that ran out but was not cleared yet by UpdateCooldowns stays, so the new global cooldown is
+// lost and the next cast goes out at once.
+TEST_CASE("Cooldown: a global cooldown started before the cooldown update holds", "[world][cooldown][known-bug][!shouldfail]")
+{
+    IdleCaster idle;
+    idle.m_caster.StartCooldown(idle.m_bolt);
+    idle.m_scene.RunFor(2s);
+
+    idle.m_caster.StartCooldown(idle.m_bolt);
+
+    CHECK(idle.m_caster.HasGCD(&idle.m_bolt.GetEntry()));
+}
