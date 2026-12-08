@@ -794,3 +794,22 @@ TEST_CASE("Aura: a full reflect sends a magic damage spell back to its caster", 
     CHECK_THAT(raider, HasHealth(10'000));
     CHECK_THAT(boss, HasHealth(9'800));
 }
+
+TEST_CASE("Aura: melee damage taken auras add a flat amount, then scale melee but not ranged hits", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1240, SPELL_AURA_MOD_MELEE_DAMAGE_TAKEN, 50, 0);
+    SelfAura(scene, 1241, SPELL_AURA_MOD_MELEE_DAMAGE_TAKEN_PCT, -20, 0);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& tank = scene.Creature("Tank").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    REQUIRE(scene.Cast(tank, 1240, tank) == SPELL_CAST_OK);
+    REQUIRE(scene.Cast(tank, 1241, tank) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(tank, HasAura(1240) && HasAura(1241));
+
+    // (1000 + 50) * 0.8
+    CHECK(tank.MeleeDamageBonusTaken(&boss, 1000, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL) == 840);
+    CHECK(tank.MeleeDamageBonusTaken(&boss, 1000, RANGED_ATTACK, SPELL_SCHOOL_MASK_NORMAL) == 1000);
+    // the flat part can be left out
+    CHECK(tank.MeleeDamageBonusTaken(&boss, 1000, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL, nullptr, EFFECT_INDEX_0, DIRECT_DAMAGE, 1, false) == 800);
+}
