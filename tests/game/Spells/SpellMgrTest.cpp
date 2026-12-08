@@ -369,3 +369,84 @@ TEST_CASE("SpellMgr: an effect is neutral only if both target modes are", "[unit
     CHECK(IsEffectTargetNeutral(TARGET_UNIT, TARGET_NONE));
     CHECK_FALSE(IsEffectTargetNeutral(TARGET_UNIT, TARGET_UNIT_ENEMY));
 }
+
+TEST_CASE("SpellMgr: direct damage effects and damage over time auras are damage", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 100);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 10);
+    entry.EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_PERIODIC_DAMAGE;
+    row.SetEffect(EFFECT_INDEX_2, SPELL_EFFECT_HEAL, TARGET_UNIT_CASTER, 50);
+
+    CHECK(IsSpellEffectDamage(entry, EFFECT_INDEX_0));
+    CHECK(IsSpellEffectDamage(entry, EFFECT_INDEX_1));
+    CHECK_FALSE(IsSpellEffectDamage(entry, EFFECT_INDEX_2));
+
+    CHECK(IsSpellEffectsDamage(entry, EFFECT_MASK_INDEX_0 | EFFECT_MASK_INDEX_1));
+    CHECK_FALSE(IsSpellEffectsDamage(entry));
+}
+
+TEST_CASE("SpellMgr: a non damage aura is no damage", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 0);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_STUN;
+
+    CHECK_FALSE(IsSpellEffectDamage(row.GetEntry(), EFFECT_INDEX_0));
+}
+
+TEST_CASE("SpellMgr: IsSpellEffectsDamage skips empty slots", "[unit][spells]")
+{
+    SpellRow empty(1);
+    CHECK(IsSpellEffectsDamage(empty.GetEntry()));
+
+    SpellRow row(2);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_WEAPON_DAMAGE, TARGET_UNIT_ENEMY, 10);
+    CHECK(IsSpellEffectsDamage(row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: dummy effects and dummy auras", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_DUMMY, TARGET_UNIT_CASTER, 0);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    entry.EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_PERIODIC_DUMMY;
+    row.SetEffect(EFFECT_INDEX_2, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 10);
+
+    CHECK(IsSpellEffectDummy(entry, EFFECT_INDEX_0));
+    CHECK(IsSpellEffectDummy(entry, EFFECT_INDEX_1));
+    CHECK_FALSE(IsSpellEffectDummy(entry, EFFECT_INDEX_2));
+}
+
+TEST_CASE("SpellMgr: damage and heal effects can crit unless the spell cannot", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 10);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_HEAL, TARGET_UNIT_CASTER, 50);
+
+    CHECK_FALSE(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_0));
+    CHECK(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_1));
+    CHECK(IsSpellAbleToCrit(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx2 = SPELL_ATTR_EX2_CANT_CRIT;
+    CHECK_FALSE(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_1));
+    CHECK_FALSE(IsSpellAbleToCrit(&row.GetEntry()));
+    CHECK_FALSE(IsSpellAbleToCrit(nullptr));
+}
+
+TEST_CASE("SpellMgr: a mana energize crits only for a class spell with a damage class", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_ENERGIZE, TARGET_UNIT_CASTER, 1000);
+    row.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = POWER_MANA;
+    CHECK_FALSE(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_0));
+
+    row.GetEntry().SpellFamilyName = SPELLFAMILY_PALADIN;
+    row.GetEntry().DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
+    CHECK(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_0));
+
+    row.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = POWER_RAGE;
+    CHECK_FALSE(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_0));
+}
