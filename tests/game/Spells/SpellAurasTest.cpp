@@ -718,3 +718,23 @@ TEST_CASE("Aura: a damage done percent aura scales the caster's spell damage of 
     scene.Tick(100ms);
     CHECK_THAT(raider, HasHealth(9'500));
 }
+
+TEST_CASE("Aura: an area damage avoidance aura cuts area spell damage only", "[world][spells]")
+{
+    Scene scene;
+    scene.AddSpell(1228).SetDirectDamage(200);
+    scene.AddSpell(1235).SetDirectDamage(200).SetAreaAroundCaster(30.0f);
+    SelfAura(scene, 1236, SPELL_AURA_MOD_AOE_DAMAGE_AVOIDANCE, -50, 0);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+    REQUIRE(scene.Cast(raider, 1236, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    REQUIRE(scene.Cast(boss, 1235, boss) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK_THAT(raider, HasHealth(9'900));
+
+    REQUIRE(scene.Cast(boss, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK_THAT(raider, HasHealth(9'700));
+}
