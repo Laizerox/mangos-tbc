@@ -20,6 +20,7 @@ add_executable(test_game
   game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/boss_lucifron_test.cpp
   game/Entities/ObjectTest.cpp
   game/Entities/ObjectGuidTest.cpp
+  game/Entities/UnitTest.cpp
   game/Globals/SharedDefinesTest.cpp
   game/Maps/GridDefinesTest.cpp
   game/Maps/MapTest.cpp

@@ -108,6 +108,7 @@ namespace MaNGOS::Test
     TEST_EXPOSE_DBC(SpellRadiusEntry);
     TEST_EXPOSE_DBC(CreatureDisplayInfoEntry);
     TEST_EXPOSE_DBC(CreatureModelDataEntry);
+    TEST_EXPOSE_DBC(SpellShapeshiftFormEntry);
 #undef TEST_EXPOSE_DBC
 
     // spell_template is an SQLStorage, which only fills from the database.
