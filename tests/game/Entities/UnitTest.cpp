@@ -214,3 +214,89 @@ TEST_CASE("Unit::ApplyAttackTimePercentMod moves the running swing timer by the 
     unit.ApplyAttackTimePercentMod(BASE_ATTACK, 25.0f, true);
     CHECK(unit.getAttackTimer(BASE_ATTACK) == 0);
 }
+
+TEST_CASE("Unit::HandleStatModifier combines base, base percent, total and total percent", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    // Creature::UpdateEntry turns this on; the scene builds the creature without it
+    unit.SetCanModifyStats(true);
+    REQUIRE(unit.GetResistance(SPELL_SCHOOL_FIRE) == 0);
+
+    CHECK(unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, BASE_VALUE, 100.0f, true));
+    CHECK(unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, BASE_PCT, 50.0f, true));
+    CHECK(unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, TOTAL_VALUE, 20.0f, true));
+    CHECK(unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, TOTAL_PCT, -50.0f, true));
+
+    // ((0 + 100) * 1.5 + 20) * 0.5
+    CHECK(unit.GetTotalResistanceValue(SPELL_SCHOOL_FIRE) == 85.0f);
+    CHECK(unit.GetResistance(SPELL_SCHOOL_FIRE) == 85);
+
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, TOTAL_PCT, -50.0f, false);
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, TOTAL_VALUE, 20.0f, false);
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, BASE_PCT, 50.0f, false);
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FIRE, BASE_VALUE, 100.0f, false);
+    CHECK(unit.GetResistance(SPELL_SCHOOL_FIRE) == 0);
+}
+
+TEST_CASE("Unit: a -100% total modifier zeroes the value and can be removed again", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FROST, BASE_VALUE, 60.0f, true);
+
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FROST, TOTAL_PCT, -100.0f, true);
+    CHECK(unit.GetModifierValue(UNIT_MOD_RESISTANCE_FROST, TOTAL_PCT) == 0.0f);
+    CHECK(unit.GetTotalResistanceValue(SPELL_SCHOOL_FROST) == 0.0f);
+
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FROST, TOTAL_PCT, -100.0f, false);
+    CHECK(unit.GetModifierValue(UNIT_MOD_RESISTANCE_FROST, TOTAL_PCT) == 1.0f);
+    CHECK(unit.GetTotalResistanceValue(SPELL_SCHOOL_FROST) == 60.0f);
+}
+
+TEST_CASE("Unit: auras do not push a resistance below zero", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_SHADOW, BASE_VALUE, -50.0f, true);
+
+    CHECK(unit.GetTotalResistanceValue(SPELL_SCHOOL_SHADOW) == 0.0f);
+    CHECK(unit.GetResistance(SPELL_SCHOOL_SHADOW) == 0);
+}
+
+TEST_CASE("Unit::HandleStatModifier rejects an unknown modifier group", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+
+    CHECK_FALSE(unit.HandleStatModifier(UNIT_MOD_END, BASE_VALUE, 10.0f, true));
+    CHECK(unit.GetModifierValue(UNIT_MOD_END, BASE_VALUE) == 0.0f);
+}
+
+TEST_CASE("Unit::ApplyCastTimePercentMod scales the cast speed field", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    TestCreature& unit = scene.Creature("Caster").Spawn();
+    REQUIRE(unit.GetFloatValue(UNIT_MOD_CAST_SPEED) == 1.0f);
+
+    unit.ApplyCastTimePercentMod(25.0f, true);
+    // 1 * 100 / 125
+    CHECK_THAT(unit.GetFloatValue(UNIT_MOD_CAST_SPEED), WithinAbs(0.8, 0.0001));
+
+    unit.ApplyCastTimePercentMod(25.0f, false);
+    CHECK_THAT(unit.GetFloatValue(UNIT_MOD_CAST_SPEED), WithinAbs(1.0, 0.0001));
+}
+
+TEST_CASE("Unit::HandleStatModifier stores the modifier but updates no field while stats are locked", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(false);
+
+    CHECK_FALSE(unit.HandleStatModifier(UNIT_MOD_RESISTANCE_NATURE, BASE_VALUE, 40.0f, true));
+    CHECK(unit.GetModifierValue(UNIT_MOD_RESISTANCE_NATURE, BASE_VALUE) == 40.0f);
+    CHECK(unit.GetResistance(SPELL_SCHOOL_NATURE) == 0);
+}
