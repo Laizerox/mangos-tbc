@@ -593,3 +593,29 @@ TEST_CASE("Aura: heal over time threat is half the healing, split over the units
     CHECK(boss.getThreatManager().getThreat(&healer) == 250.0f);
     CHECK(add.getThreatManager().getThreat(&healer) == 250.0f);
 }
+
+TEST_CASE("Aura: a periodic energize restores its power type every period", "[world][spells]")
+{
+    Scene scene;
+    SpellRow& energize = HealOverTime(scene, 1227, 150, TARGET_UNIT_CASTER);
+    energize.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_PERIODIC_ENERGIZE;
+    energize.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = POWER_MANA;
+    auto& unit = scene.Creature("Caster").Spawn();
+
+    SECTION("with a mana pool")
+    {
+        unit.SetMaxPower(POWER_MANA, 1000);
+        unit.SetPower(POWER_MANA, 100);
+        REQUIRE(scene.Cast(unit, 1227, unit) == SPELL_CAST_OK);
+        scene.RunFor(16s);
+        // 100 + 5 ticks of 150
+        CHECK(unit.GetPower(POWER_MANA) == 850);
+    }
+    SECTION("without a mana pool nothing happens")
+    {
+        unit.SetMaxPower(POWER_MANA, 0);
+        REQUIRE(scene.Cast(unit, 1227, unit) == SPELL_CAST_OK);
+        scene.RunFor(16s);
+        CHECK(unit.GetPower(POWER_MANA) == 0);
+    }
+}
