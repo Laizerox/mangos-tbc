@@ -91,3 +91,76 @@ TEST_CASE("Unit: stances, shadow form and stealth allow mounting, other forms do
     s.unit.SetShapeshiftForm(FORM_TRAVEL);
     CHECK(s.unit.IsInDisallowedMountForm());
 }
+
+TEST_CASE("Unit: health stays within the maximum", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").SetHealth(1000).Spawn();
+    REQUIRE(unit.GetMaxHealth() == 1000);
+
+    unit.SetHealth(1500);
+    CHECK(unit.GetHealth() == 1000);
+
+    unit.SetHealth(400);
+    unit.SetMaxHealth(300);
+    CHECK(unit.GetHealth() == 300);
+
+    unit.SetMaxHealth(800);
+    CHECK(unit.GetHealth() == 300);
+}
+
+TEST_CASE("Unit::ModifyHealth returns the change it made, clamped at zero and the maximum", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").SetHealth(1000).Spawn();
+    unit.SetHealth(600);
+
+    CHECK(unit.ModifyHealth(0) == 0);
+    CHECK(unit.ModifyHealth(300) == 300);
+    CHECK(unit.GetHealth() == 900);
+    CHECK(unit.ModifyHealth(500) == 100);
+    CHECK(unit.GetHealth() == 1000);
+    CHECK(unit.ModifyHealth(-1200) == -1000);
+    CHECK(unit.GetHealth() == 0);
+}
+
+TEST_CASE("Unit::SetHealthPercent rounds down", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").SetHealth(999).Spawn();
+
+    unit.SetHealthPercent(50.0f);
+    // 999 * 50 / 100 = 499.5
+    CHECK(unit.GetHealth() == 499);
+}
+
+TEST_CASE("Unit: power stays within the maximum and ModifyPower returns the change", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Caster").Spawn();
+    unit.SetMaxPower(POWER_MANA, 1000);
+    unit.SetPower(POWER_MANA, 1500);
+    CHECK(unit.GetPower(POWER_MANA) == 1000);
+
+    CHECK(unit.ModifyPower(POWER_MANA, -250) == -250);
+    CHECK(unit.GetPower(POWER_MANA) == 750);
+    CHECK(unit.ModifyPower(POWER_MANA, 400) == 250);
+    CHECK(unit.ModifyPower(POWER_MANA, -2000) == -1000);
+    CHECK(unit.GetPower(POWER_MANA) == 0);
+
+    unit.SetPower(POWER_MANA, 600);
+    unit.SetMaxPower(POWER_MANA, 400);
+    CHECK(unit.GetPower(POWER_MANA) == 400);
+}
+
+TEST_CASE("Unit::GetPowerPercent is zero with no maximum", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Caster").Spawn();
+    unit.SetMaxPower(POWER_RAGE, 0);
+    CHECK(unit.GetPowerPercent(POWER_RAGE) == 0.0f);
+
+    unit.SetMaxPower(POWER_RAGE, 1000);
+    unit.SetPower(POWER_RAGE, 250);
+    CHECK(unit.GetPowerPercent(POWER_RAGE) == 25.0f);
+}
