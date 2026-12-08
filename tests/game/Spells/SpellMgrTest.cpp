@@ -662,3 +662,60 @@ TEST_CASE("SpellMgr: a channeled delayed spell is a listed channel", "[unit][spe
     other.GetEntry().AttributesEx = SPELL_ATTR_EX_IS_CHANNELED;
     CHECK_FALSE(IsChanneledDelayedSpell(&other.GetEntry()));
 }
+
+TEST_CASE("SpellMgr: area aura and persistent aura effects", "[unit][spells]")
+{
+    CHECK(IsAreaAuraEffect(SPELL_EFFECT_APPLY_AREA_AURA_PARTY));
+    CHECK(IsAreaAuraEffect(SPELL_EFFECT_APPLY_AREA_AURA_OWNER));
+    CHECK_FALSE(IsAreaAuraEffect(SPELL_EFFECT_APPLY_AURA));
+    CHECK(IsPersistentAuraEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA));
+    CHECK_FALSE(IsPersistentAuraEffect(SPELL_EFFECT_APPLY_AREA_AURA_PARTY));
+
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 10);
+    CHECK_FALSE(HasAreaAuraEffect(&row.GetEntry()));
+    CHECK_FALSE(HasPersistentAuraEffect(&row.GetEntry()));
+
+    row.SetEffect(EFFECT_INDEX_2, SPELL_EFFECT_PERSISTENT_AREA_AURA, TARGET_LOCATION_CASTER_SRC, 10);
+    CHECK(HasPersistentAuraEffect(&row.GetEntry()));
+    CHECK_FALSE(HasAreaAuraEffect(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: a spell is only self targeting when every effect hits the caster", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_HEAL, TARGET_UNIT_CASTER, 50);
+    CHECK(IsOnlySelfTargeting(&row.GetEntry()));
+
+    SECTION("an enemy in target A")
+    {
+        row.SetEffect(EFFECT_INDEX_2, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 10);
+        CHECK_FALSE(IsOnlySelfTargeting(&row.GetEntry()));
+    }
+    SECTION("an enemy in target B")
+    {
+        row.GetEntry().EffectImplicitTargetB[EFFECT_INDEX_1] = TARGET_UNIT_ENEMY;
+        CHECK_FALSE(IsOnlySelfTargeting(&row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: target modes that start at the caster", "[unit][spells]")
+{
+    CHECK(IsCasterSourceTarget(TARGET_UNIT_CASTER));
+    CHECK(IsCasterSourceTarget(TARGET_ENUM_UNITS_ENEMY_IN_CONE_24));
+    CHECK_FALSE(IsCasterSourceTarget(TARGET_UNIT_ENEMY));
+    CHECK_FALSE(IsCasterSourceTarget(TARGET_NONE));
+}
+
+TEST_CASE("SpellMgr: point and unit target modes", "[unit][spells]")
+{
+    CHECK(IsPointEffectTarget(TARGET_LOCATION_DATABASE));
+    CHECK(IsPointEffectTarget(TARGET_LOCATION_CASTER_SRC));
+    CHECK_FALSE(IsPointEffectTarget(TARGET_UNIT_ENEMY));
+
+    CHECK(IsUnitTargetTarget(TARGET_UNIT_ENEMY));
+    CHECK(IsUnitTargetTarget(TARGET_UNIT_FRIEND));
+    CHECK_FALSE(IsUnitTargetTarget(TARGET_UNIT_CASTER));
+    CHECK_FALSE(IsUnitTargetTarget(TARGET_LOCATION_DATABASE));
+}
