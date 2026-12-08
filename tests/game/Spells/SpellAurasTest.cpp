@@ -763,3 +763,34 @@ TEST_CASE("Aura: a mana leech drains no more than the target has and gives it to
     CHECK(raider.GetPower(POWER_MANA) == 0);
     CHECK(boss.GetPower(POWER_MANA) == 250);
 }
+
+TEST_CASE("Aura: reflect chance adds the any-school and the matching school auras", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1238, SPELL_AURA_REFLECT_SPELLS, 30, 0);
+    SelfAura(scene, 1239, SPELL_AURA_REFLECT_SPELLS_SCHOOL, 20, SPELL_SCHOOL_MASK_FIRE);
+    auto& unit = scene.Creature("Target").Spawn();
+    REQUIRE(scene.Cast(unit, 1238, unit) == SPELL_CAST_OK);
+    REQUIRE(scene.Cast(unit, 1239, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    CHECK(unit.GetReflectChance(SPELL_SCHOOL_MASK_FIRE) == 50.0f);
+    CHECK(unit.GetReflectChance(SPELL_SCHOOL_MASK_SHADOW) == 30.0f);
+}
+
+TEST_CASE("Aura: a full reflect sends a magic damage spell back to its caster", "[world][spells]")
+{
+    Scene scene;
+    scene.AddSpell(1228).SetDirectDamage(200);
+    SelfAura(scene, 1238, SPELL_AURA_REFLECT_SPELLS, 100, 0);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+    REQUIRE(scene.Cast(raider, 1238, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    REQUIRE(scene.Cast(boss, 1228, raider) == SPELL_CAST_OK);
+    scene.RunFor(1s);
+
+    CHECK_THAT(raider, HasHealth(10'000));
+    CHECK_THAT(boss, HasHealth(9'800));
+}
