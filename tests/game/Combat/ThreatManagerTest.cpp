@@ -186,3 +186,53 @@ TEST_CASE("ThreatManager::DeleteOutOfRangeReferences drops targets beyond 60 yar
     CHECK(s.threat.HasThreat(&s.mage));
     CHECK_FALSE(s.threat.HasThreat(&straggler, true));
 }
+
+TEST_CASE("ThreatManager::addThreat ignores threat to the owner itself", "[world][threat]")
+{
+    ThreatScene s;
+
+    s.threat.addThreat(&s.boss, 500.0f);
+
+    CHECK(s.threat.isThreatListEmpty());
+}
+
+TEST_CASE("ThreatManager::addThreat lists a no-threat unit with zero threat", "[world][threat]")
+{
+    ThreatScene s;
+    s.tank.SetNoThreatState(true);
+
+    s.threat.addThreat(&s.tank, 500.0f);
+
+    CHECK(s.threat.HasThreat(&s.tank));
+    CHECK(s.threat.getThreat(&s.tank) == 0.0f);
+}
+
+TEST_CASE("ThreatManager::addThreat moves the whole threat to a redirection target", "[world][threat]")
+{
+    // 2.x Misdirection: the full threat goes to the target, the caster is only listed
+    ThreatScene s;
+    s.mage.getHostileRefManager().SetThreatRedirection(s.tank.GetObjectGuid());
+
+    s.threat.addThreat(&s.mage, 600.0f);
+
+    CHECK(s.threat.getThreat(&s.tank) == 600.0f);
+    CHECK(s.threat.HasThreat(&s.mage));
+    CHECK(s.threat.getThreat(&s.mage) == 0.0f);
+}
+
+TEST_CASE("ThreatManager::addThreat from a no-threat spell adds no new target", "[world][threat]")
+{
+    ThreatScene s;
+    SpellRow& noThreat = s.scene.AddSpell(1001);
+    noThreat.GetEntry().AttributesEx = SPELL_ATTR_EX_NO_THREAT;
+
+    s.threat.addThreat(&s.mage, 600.0f, false, SPELL_SCHOOL_MASK_FIRE, &noThreat.GetEntry(), false);
+    CHECK_FALSE(s.threat.HasThreat(&s.mage));
+
+    SECTION("a target already listed still gains the threat")
+    {
+        s.threat.addThreatDirectly(&s.mage, 100.0f, false);
+        s.threat.addThreat(&s.mage, 600.0f, false, SPELL_SCHOOL_MASK_FIRE, &noThreat.GetEntry(), false);
+        CHECK(s.threat.getThreat(&s.mage) == 700.0f);
+    }
+}
