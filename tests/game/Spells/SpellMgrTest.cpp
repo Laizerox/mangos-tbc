@@ -199,3 +199,122 @@ TEST_CASE("SpellMgr: the trigger spell effects", "[unit][spells]")
     CHECK_FALSE(IsSpellEffectTriggerSpell(&row.GetEntry(), EFFECT_INDEX_2));
     CHECK_FALSE(IsSpellEffectTriggerSpell(nullptr, EFFECT_INDEX_0));
 }
+
+TEST_CASE("SpellMgr: single attribute checks", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+
+    CHECK_FALSE(IsPassiveSpell(&entry));
+    CHECK_FALSE(IsDeathPersistentSpell(&entry));
+    CHECK_FALSE(IsNonCombatSpell(&entry));
+    CHECK_FALSE(IsChanneledSpell(&entry));
+    CHECK_FALSE(NeedsComboPoints(&entry));
+
+    entry.Attributes = SPELL_ATTR_PASSIVE | SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL;
+    entry.AttributesEx3 = SPELL_ATTR_EX3_ALLOW_AURA_WHILE_DEAD;
+
+    CHECK(IsPassiveSpell(&entry));
+    CHECK(IsNonCombatSpell(&entry));
+    CHECK(IsDeathPersistentSpell(&entry));
+}
+
+TEST_CASE("SpellMgr: a channeled spell has either channel attribute", "[unit][spells]")
+{
+    SpellRow row(1);
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_IS_CHANNELED;
+    CHECK(IsChanneledSpell(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_IS_SELF_CHANNELED;
+    CHECK(IsChanneledSpell(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: a finishing move needs combo points", "[unit][spells]")
+{
+    SpellRow row(1);
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_FINISHING_MOVE_DAMAGE;
+    CHECK(NeedsComboPoints(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_FINISHING_MOVE_DURATION;
+    CHECK(NeedsComboPoints(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: a death only spell is a ghost spell or Waiting to Resurrect", "[unit][spells]")
+{
+    SpellRow ghost(1);
+    CHECK_FALSE(IsDeathOnlySpell(&ghost.GetEntry()));
+    ghost.GetEntry().AttributesEx3 = SPELL_ATTR_EX3_ONLY_ON_GHOSTS;
+    CHECK(IsDeathOnlySpell(&ghost.GetEntry()));
+
+    SpellRow waitingToResurrect(2584);    // SPELL_WAITING_TO_RESURRECT, matched by id in IsDeathOnlySpell
+    CHECK(IsDeathOnlySpell(&waitingToResurrect.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: every spell breaks stealth unless it allows stealth", "[unit][spells]")
+{
+    SpellRow row(1);
+    CHECK(isSpellBreakStealth(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED;
+    CHECK_FALSE(isSpellBreakStealth(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: auto repeat ranged needs the ranged slot and auto repeat", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().AttributesEx2 = SPELL_ATTR_EX2_AUTO_REPEAT;
+    CHECK_FALSE(IsAutoRepeatRangedSpell(&row.GetEntry()));
+
+    row.GetEntry().Attributes = SPELL_ATTR_USES_RANGED_SLOT;
+    CHECK(IsAutoRepeatRangedSpell(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx2 = 0;
+    CHECK_FALSE(IsAutoRepeatRangedSpell(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: ranged attack power is for hunter spells that are not melee", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().SpellFamilyName = SPELLFAMILY_HUNTER;
+    row.GetEntry().DmgClass = SPELL_DAMAGE_CLASS_RANGED;
+    CHECK(IsSpellRequiresRangedAP(&row.GetEntry()));
+
+    row.GetEntry().DmgClass = SPELL_DAMAGE_CLASS_MELEE;    // Raptor Strike, Mongoose Bite
+    CHECK_FALSE(IsSpellRequiresRangedAP(&row.GetEntry()));
+
+    row.GetEntry().SpellFamilyName = SPELLFAMILY_ROGUE;
+    row.GetEntry().DmgClass = SPELL_DAMAGE_CLASS_RANGED;
+    CHECK_FALSE(IsSpellRequiresRangedAP(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: dispel spells", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_DISPEL, TARGET_UNIT_ENEMY, 1);
+
+    CHECK(IsDispelSpell(&row.GetEntry()));
+    CHECK(IsDispelOnlySpell(&row.GetEntry()));
+
+    SECTION("a dispel with damage is not dispel only")
+    {
+        row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 100);
+        CHECK(IsDispelSpell(&row.GetEntry()));
+        CHECK_FALSE(IsDispelOnlySpell(&row.GetEntry()));
+    }
+    SECTION("a spell with no effect is no dispel")
+    {
+        SpellRow empty(2);
+        CHECK_FALSE(IsDispelSpell(&empty.GetEntry()));
+        CHECK_FALSE(IsDispelOnlySpell(&empty.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: GetSpellSchoolMask reads the school mask", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().SchoolMask = SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST;
+
+    CHECK(GetSpellSchoolMask(&row.GetEntry()) == SpellSchoolMask(SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST));
+}
