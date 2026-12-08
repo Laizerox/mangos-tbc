@@ -115,3 +115,74 @@ TEST_CASE("ThreatManager: a target at range takes over only above 130% of the vi
     s.threat.addThreatDirectly(&s.mage, 101.0f, false);
     CHECK(s.threat.getHostileTarget() == &s.mage);
 }
+
+TEST_CASE("ThreatManager: a fixated target is the victim whatever its threat", "[world][threat]")
+{
+    ThreatScene s;
+    s.threat.addThreatDirectly(&s.tank, 10000.0f, false);
+    s.threat.addThreatDirectly(&s.mage, 10.0f, false);
+    REQUIRE(s.threat.getHostileTarget() == &s.tank);
+
+    s.threat.FixateTarget(&s.mage);
+    CHECK(s.threat.getHostileTarget() == &s.mage);
+
+    SECTION("fixating another target releases the first")
+    {
+        s.threat.FixateTarget(&s.tank);
+        CHECK(s.threat.getHostileTarget() == &s.tank);
+        CHECK(s.threat.getThreatList().back()->getTarget() == &s.mage);
+    }
+}
+
+TEST_CASE("ThreatManager: a suppressed victim gives way to a normal target", "[world][threat]")
+{
+    ThreatScene s;
+    s.threat.addThreatDirectly(&s.tank, 1000.0f, false);
+    s.threat.addThreatDirectly(&s.mage, 100.0f, false);
+    REQUIRE(s.threat.getHostileTarget() == &s.tank);
+
+    s.threat.SetTargetSuppressed(&s.tank);
+
+    CHECK(s.threat.getHostileTarget() == &s.mage);
+}
+
+TEST_CASE("ThreatManager::setCurrentVictimByTarget keeps the victim until the 110% rule breaks", "[world][threat]")
+{
+    ThreatScene s;
+    TestCreature& rogue = s.scene.Creature("Rogue").SetSide(Side::Raid).SetPositionNear(s.boss, 2.0f).Spawn();
+    s.threat.addThreatDirectly(&s.tank, 1050.0f, false);
+    s.threat.addThreatDirectly(&rogue, 1000.0f, false);
+
+    s.threat.setCurrentVictimByTarget(&rogue);
+    CHECK(s.threat.getHostileTarget() == &rogue);
+
+    s.threat.addThreatDirectly(&s.tank, 51.0f, false);
+    CHECK(s.threat.getHostileTarget() == &s.tank);
+}
+
+TEST_CASE("ThreatManager: a fade lowers threat until it is reset", "[world][threat]")
+{
+    ThreatScene s;
+    s.threat.addThreatDirectly(&s.tank, 1000.0f, false);
+    HostileReference* ref = s.threat.getThreatList().front();
+
+    ref->setFadeoutThreatReduction(-400.0f);
+    CHECK(s.threat.getThreat(&s.tank) == 600.0f);
+
+    s.threat.addThreatDirectly(&s.tank, 100.0f, false);
+    ref->resetFadeoutThreatReduction();
+    CHECK(s.threat.getThreat(&s.tank) == 1100.0f);
+}
+
+TEST_CASE("ThreatManager::DeleteOutOfRangeReferences drops targets beyond 60 yards", "[world][threat]")
+{
+    ThreatScene s;
+    TestCreature& straggler = s.scene.Creature("Straggler").SetSide(Side::Raid).SetPositionNear(s.boss, 80.0f).Spawn();
+    s.threat.addThreatDirectly(&s.mage, 100.0f, false);
+    s.threat.addThreatDirectly(&straggler, 100.0f, false);
+
+    s.threat.DeleteOutOfRangeReferences();
+
+    CHECK(s.threat.HasThreat(&s.mage));
+    CHECK_FALSE(s.threat.HasThreat(&straggler, true));
+}
