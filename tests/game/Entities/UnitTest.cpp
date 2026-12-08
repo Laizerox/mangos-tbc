@@ -444,3 +444,47 @@ TEST_CASE("Unit: an always hit spell cannot miss", "[world][unit]")
 
     CHECK(caster.CalculateSpellMissChance(&mob, SPELL_SCHOOL_MASK_SHADOW, &bolt.GetEntry()) == 0.0f);
 }
+
+TEST_CASE("Unit: armor reduction is armor / (armor + 85 * level + 400), level scaled above 59", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    auto& level50 = scene.Creature("Level 50").SetLevel(50).Spawn();
+    auto& level70 = scene.Creature("Level 70").SetLevel(70).SetPositionNear(level50, 2.0f).Spawn();
+    auto& victim = scene.Creature("Victim").SetSide(Side::Raid).SetPositionNear(level50, 2.0f).Spawn();
+
+    SECTION("level 50: 4650 armor halves the damage")
+    {
+        // 85 * 50 + 400 = 4650
+        victim.SetArmor(4650);
+        CHECK_THAT(Unit::CalcArmorReducedDamage(&level50, &victim, 1000.0f), WithinAbs(500.0, 0.01));
+    }
+    SECTION("level 70 counts as 119.5: 10557.5 armor halves the damage")
+    {
+        // 70 + 4.5 * (70 - 59) = 119.5, and 85 * 119.5 + 400 = 10557.5
+        victim.SetArmor(10558);
+        CHECK_THAT(Unit::CalcArmorReducedDamage(&level70, &victim, 1000.0f), WithinAbs(500.0, 0.05));
+    }
+    SECTION("the reduction stops at 75%")
+    {
+        victim.SetArmor(1'000'000);
+        CHECK_THAT(Unit::CalcArmorReducedDamage(&level70, &victim, 1000.0f), WithinAbs(250.0, 0.01));
+    }
+    SECTION("no armor, no reduction")
+    {
+        victim.SetArmor(0);
+        CHECK_THAT(Unit::CalcArmorReducedDamage(&level70, &victim, 1000.0f), WithinAbs(1000.0, 0.01));
+    }
+}
+
+TEST_CASE("Unit: a creature's melee crit is 5%, 1% less per level the target has over it", "[world][unit]")
+{
+    Scene scene;
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& sameLevel = scene.Creature("Level 60").SetLevel(60).SetPositionNear(raider, 2.0f).Spawn();
+    auto& threeAbove = scene.Creature("Level 63").SetLevel(63).SetPositionNear(raider, 2.0f).Spawn();
+
+    CHECK(raider.CalculateEffectiveCritChance(&sameLevel, BASE_ATTACK, nullptr) == 5.0f);
+    // 5 + (300 - 315) * 0.2
+    CHECK_THAT(raider.CalculateEffectiveCritChance(&threeAbove, BASE_ATTACK, nullptr), Catch::Matchers::WithinAbs(2.0, 0.0001));
+}
