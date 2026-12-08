@@ -324,3 +324,46 @@ TEST_CASE("Aura: a slow multiplies the run speed after the speed bonus", "[world
     // 1.4 * 0.5
     CHECK_THAT(raider.GetSpeedRate(MOVE_RUN), WithinAbs(0.7, 0.0001));
 }
+
+namespace
+{
+    SpellRow& RootSpell(Scene& scene, uint32 id, SpellSchoolMask school)
+    {
+        SpellRow& row = scene.AddSpell(id).SetDuration(60s).SetSchool(school);
+        row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 0);
+        row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_ROOT;
+        return row;
+    }
+}
+
+TEST_CASE("Aura: a frost root roots and freezes until it is removed", "[world][spells]")
+{
+    Scene scene;
+    RootSpell(scene, 1214, SPELL_SCHOOL_MASK_FROST);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+
+    REQUIRE(scene.Cast(boss, 1214, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(raider, HasAura(1214));
+    CHECK(raider.IsImmobilizedState());
+    CHECK(raider.HasAuraState(AURA_STATE_FROZEN));
+
+    raider.RemoveAurasDueToSpell(1214);
+    CHECK_FALSE(raider.IsImmobilizedState());
+    CHECK_FALSE(raider.HasAuraState(AURA_STATE_FROZEN));
+}
+
+TEST_CASE("Aura: a root of another school does not freeze", "[world][spells]")
+{
+    Scene scene;
+    RootSpell(scene, 1215, SPELL_SCHOOL_MASK_NATURE);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+
+    REQUIRE(scene.Cast(boss, 1215, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(raider, HasAura(1215));
+    CHECK(raider.IsImmobilizedState());
+    CHECK_FALSE(raider.HasAuraState(AURA_STATE_FROZEN));
+}
