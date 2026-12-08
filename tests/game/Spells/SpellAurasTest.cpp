@@ -543,3 +543,53 @@ TEST_CASE("Aura: an increase energy aura raises the max power of its type", "[wo
     unit.RemoveAurasDueToSpell(1224);
     CHECK(unit.GetMaxPower(POWER_MANA) == 1000);
 }
+
+namespace
+{
+    SpellRow& HealOverTime(Scene& scene, uint32 id, int32 perTick, uint32 target)
+    {
+        SpellRow& row = scene.AddSpell(id).SetPeriodicDamage(perTick, 3s, 15s);
+        row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_0] = target;
+        row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_PERIODIC_HEAL;
+        return row;
+    }
+}
+
+TEST_CASE("Aura: a heal over time ticks every period until it expires", "[world][spells]")
+{
+    Scene scene;
+    HealOverTime(scene, 1225, 500, TARGET_UNIT_CASTER);
+    auto& unit = scene.Creature("Target").Spawn();
+    unit.SetHealth(4'000);
+
+    REQUIRE(scene.Cast(unit, 1225, unit) == SPELL_CAST_OK);
+    scene.RunFor(16s);
+
+    // 15 s / 3 s = 5 ticks of 500
+    CHECK_THAT(unit, HasHealth(6'500));
+    CHECK_THAT(unit, !HasAura(1225));
+}
+
+TEST_CASE("Aura: heal over time threat is half the healing, split over the units that hate the target", "[world][spells]")
+{
+    Scene scene;
+    HealOverTime(scene, 1226, 600, TARGET_UNIT_CASTER);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& add = scene.Creature("Add").SetPositionNear(boss, 5.0f).Spawn();
+    auto& healer = scene.Creature("Healer").SetSide(Side::Raid).SetPositionNear(boss, 20.0f).Spawn();
+    boss.getThreatManager().addThreatDirectly(&healer, 100.0f, false);
+    add.getThreatManager().addThreatDirectly(&healer, 100.0f, false);
+    // The raiders are creatures too: one with nothing on its own threat list leaves combat and
+    // takes its threat off the boss.
+    healer.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+    healer.SetInCombatWith(&boss);
+    healer.SetHealth(5'000);
+
+    REQUIRE(scene.Cast(healer, 1226, healer) == SPELL_CAST_OK);
+    scene.RunFor(3'100ms);
+    REQUIRE_THAT(healer, HasHealth(5'600));
+
+    // 100 + 600 * 0.5 / 2 haters
+    CHECK(boss.getThreatManager().getThreat(&healer) == 250.0f);
+    CHECK(add.getThreatManager().getThreat(&healer) == 250.0f);
+}
