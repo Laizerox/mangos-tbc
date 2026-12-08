@@ -13,6 +13,7 @@ add_subdirectory(support)
 add_executable(test_game
   framework/Utilities/EventProcessorTest.cpp
   framework/Utilities/LinkedListTest.cpp
+  framework/Utilities/LinkedReference/RefManagerTest.cpp
   game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/boss_lucifron_test.cpp
   game/Entities/ObjectTest.cpp
   game/Entities/ObjectGuidTest.cpp
