@@ -23,6 +23,7 @@ add_executable(test_game
   game/Tools/FormulasTest.cpp
   shared/Auth/BigNumberTest.cpp
   shared/Auth/CryptoHashTest.cpp
+  shared/Auth/HMACSHA1Test.cpp
   shared/Util/ByteBufferTest.cpp
   shared/Util/TimerTest.cpp
   shared/Util/UtilTest.cpp
