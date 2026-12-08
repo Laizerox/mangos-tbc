@@ -494,3 +494,52 @@ TEST_CASE("Aura: a feared victim stays the victim", "[world][spells]")
     tank.RemoveAurasDueToSpell(1222);
     CHECK_FALSE(tank.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING));
 }
+
+TEST_CASE("Aura: a confused victim is passed over until it gains threat after the confuse", "[world][spells]")
+{
+    Scene scene;
+    EnemyAura(scene, 1223, SPELL_AURA_MOD_CONFUSE).SetDuration(5s);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& tank = scene.Creature("Tank").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    auto& healer = scene.Creature("Healer").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    ThreatManager& threat = boss.getThreatManager();
+    threat.addThreatDirectly(&tank, 1000.0f, false);
+    threat.addThreatDirectly(&healer, 100.0f, false);
+    // The raiders are creatures too: one with nothing on its own threat list leaves combat and
+    // takes its threat off the boss.
+    tank.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+    healer.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+
+    REQUIRE(scene.Cast(boss, 1223, tank) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(tank, HasAura(1223));
+    CHECK(tank.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CONFUSED));
+    CHECK(threat.getHostileTarget() == &healer);
+
+    scene.RunFor(6s);
+    REQUIRE_THAT(tank, !HasAura(1223));
+    CHECK_FALSE(tank.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_CONFUSED));
+    // the suppression stays until the target's threat changes (HostileReference::addThreat)
+    CHECK(threat.getHostileTarget() == &healer);
+
+    threat.addThreatDirectly(&tank, 1.0f, false);
+    CHECK(threat.getHostileTarget() == &tank);
+}
+
+TEST_CASE("Aura: an increase energy aura raises the max power of its type", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1224, SPELL_AURA_MOD_INCREASE_ENERGY, 200, POWER_MANA);
+    auto& unit = scene.Creature("Caster").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateMana(1000);
+    unit.UpdateMaxPower(POWER_MANA);
+    REQUIRE(unit.GetMaxPower(POWER_MANA) == 1000);
+
+    REQUIRE(scene.Cast(unit, 1224, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK(unit.GetMaxPower(POWER_MANA) == 1200);
+
+    unit.RemoveAurasDueToSpell(1224);
+    CHECK(unit.GetMaxPower(POWER_MANA) == 1000);
+}
