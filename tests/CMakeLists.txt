@@ -22,6 +22,7 @@ add_executable(test_game
   game/Spells/SpellAurasTest.cpp
   game/Tools/FormulasTest.cpp
   shared/Auth/BigNumberTest.cpp
+  shared/Auth/base32Test.cpp
   shared/Auth/CryptoHashTest.cpp
   shared/Auth/HMACSHA1Test.cpp
   shared/Util/ByteBufferTest.cpp
