@@ -22,6 +22,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <set>
+
 using namespace MaNGOS::Test;
 
 namespace
@@ -544,4 +546,37 @@ TEST_CASE("Unit: a multi-school spell uses the lowest resistance even when the f
     target.SetResistance(SPELL_SCHOOL_FIRE, 0);
     target.SetResistance(SPELL_SCHOOL_FROST, 300);
     CHECK(target.CalculateEffectiveMagicResistancePercent(&caster, frostfire) == 0.0f);
+}
+
+TEST_CASE("Unit: a partial resist roll resists a quarter, half or three quarters", "[world][unit][known-bug][!shouldfail]")
+{
+    // RollMagicResistanceMultiplierOutcomeAgainst returns portion / NUM_SPELL_PARTIAL_RESISTS (5) and lets the
+    // 100% outcome through, so rolls come out as 20%, 40%, 60% and 80%. The code before commit 58ff90b7a
+    // divided by NUM_SPELL_PARTIAL_RESISTS - 1.
+    Scene scene;
+    auto& caster = scene.Creature("Caster").SetLevel(60).Spawn();
+    auto& target = scene.Creature("Target").SetSide(Side::Raid).SetLevel(60).SetPositionNear(caster, 10.0f).Spawn();
+    target.SetResistance(SPELL_SCHOOL_FIRE, 150);
+    ScopedRandomSeed seed(42);
+
+    std::set<float> outcomes;
+    for (int i = 0; i < 2'000; ++i)
+        outcomes.insert(Unit::RollMagicResistanceMultiplierOutcomeAgainst(&caster, &target, SPELL_SCHOOL_MASK_FIRE, SPELL_DIRECT_DAMAGE, false));
+
+    for (float outcome : outcomes)
+    {
+        CAPTURE(outcome);
+        CHECK((outcome == 0.0f || outcome == 0.25f || outcome == 0.5f || outcome == 0.75f));
+    }
+}
+
+TEST_CASE("Unit: with no resistance a partial resist roll resists nothing", "[world][unit]")
+{
+    Scene scene;
+    auto& caster = scene.Creature("Caster").SetLevel(60).Spawn();
+    auto& target = scene.Creature("Target").SetSide(Side::Raid).SetLevel(60).SetPositionNear(caster, 10.0f).Spawn();
+    ScopedRandomSeed seed(42);
+
+    for (int i = 0; i < 100; ++i)
+        CHECK(Unit::RollMagicResistanceMultiplierOutcomeAgainst(&caster, &target, SPELL_SCHOOL_MASK_FIRE, SPELL_DIRECT_DAMAGE, false) == 0.0f);
 }
