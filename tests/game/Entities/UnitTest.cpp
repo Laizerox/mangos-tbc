@@ -19,6 +19,7 @@
 #include "support/scene/Scene.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 using namespace MaNGOS::Test;
 
@@ -163,4 +164,53 @@ TEST_CASE("Unit::GetPowerPercent is zero with no maximum", "[world][unit]")
     unit.SetMaxPower(POWER_RAGE, 1000);
     unit.SetPower(POWER_RAGE, 250);
     CHECK(unit.GetPowerPercent(POWER_RAGE) == 25.0f);
+}
+
+TEST_CASE("Unit::ApplyAttackTimePercentMod changes the swing time, not the base attack time", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    TestCreature& unit = scene.Creature("Fighter").Spawn();
+    auto swingTime = [&unit]
+    {
+        return unit.GetFloatValue(static_cast<uint16>(UNIT_FIELD_BASEATTACKTIME) + static_cast<uint16>(BASE_ATTACK));
+    };
+    unit.SetAttackTime(BASE_ATTACK, 2000);
+
+    SECTION("25% haste")
+    {
+        unit.ApplyAttackTimePercentMod(BASE_ATTACK, 25.0f, true);
+        // 2000 * 100 / 125
+        CHECK_THAT(swingTime(), WithinAbs(1600.0, 0.01));
+        CHECK(unit.GetAttackTime(BASE_ATTACK) == 2000);
+
+        unit.ApplyAttackTimePercentMod(BASE_ATTACK, 25.0f, false);
+        CHECK_THAT(swingTime(), WithinAbs(2000.0, 0.01));
+    }
+    SECTION("50% slow")
+    {
+        unit.ApplyAttackTimePercentMod(BASE_ATTACK, -50.0f, true);
+        // 2000 * 150 / 100
+        CHECK_THAT(swingTime(), WithinAbs(3000.0, 0.01));
+
+        unit.ApplyAttackTimePercentMod(BASE_ATTACK, -50.0f, false);
+        CHECK_THAT(swingTime(), WithinAbs(2000.0, 0.01));
+    }
+}
+
+TEST_CASE("Unit::ApplyAttackTimePercentMod moves the running swing timer by the change", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Fighter").Spawn();
+    unit.SetAttackTime(BASE_ATTACK, 2000);
+
+    unit.setAttackTimer(BASE_ATTACK, 1000);
+    unit.ApplyAttackTimePercentMod(BASE_ATTACK, 25.0f, true);
+    // the swing got 400 ms shorter
+    CHECK(unit.getAttackTimer(BASE_ATTACK) == 600);
+    unit.ApplyAttackTimePercentMod(BASE_ATTACK, 25.0f, false);
+
+    unit.setAttackTimer(BASE_ATTACK, 100);
+    unit.ApplyAttackTimePercentMod(BASE_ATTACK, 25.0f, true);
+    CHECK(unit.getAttackTimer(BASE_ATTACK) == 0);
 }
