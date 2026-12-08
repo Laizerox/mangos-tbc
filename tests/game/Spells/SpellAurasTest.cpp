@@ -738,3 +738,28 @@ TEST_CASE("Aura: an area damage avoidance aura cuts area spell damage only", "[w
     scene.Tick(100ms);
     CHECK_THAT(raider, HasHealth(9'700));
 }
+
+TEST_CASE("Aura: a mana leech drains no more than the target has and gives it to the caster", "[world][spells]")
+{
+    Scene scene;
+    SpellRow& drain = scene.AddSpell(1237).SetPeriodicDamage(100, 3s, 15s);
+    drain.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_PERIODIC_MANA_LEECH;
+    drain.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = POWER_MANA;
+    drain.GetEntry().EffectMultipleValue[EFFECT_INDEX_0] = 1.0f;
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+    for (TestCreature* unit : {&boss, &raider})
+    {
+        unit->SetPowerType(POWER_MANA);
+        unit->SetMaxPower(POWER_MANA, 1000);
+    }
+    boss.SetPower(POWER_MANA, 0);
+    raider.SetPower(POWER_MANA, 250);
+
+    REQUIRE(scene.Cast(boss, 1237, raider) == SPELL_CAST_OK);
+    scene.RunFor(16s);
+
+    // ticks drain 100, 100, 50, then nothing is left
+    CHECK(raider.GetPower(POWER_MANA) == 0);
+    CHECK(boss.GetPower(POWER_MANA) == 250);
+}
