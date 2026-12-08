@@ -18,6 +18,7 @@ add_executable(test_game
   framework/Utilities/LinkedListTest.cpp
   framework/Utilities/LinkedReference/RefManagerTest.cpp
   game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/boss_lucifron_test.cpp
+  game/Combat/CombatManagerTest.cpp
   game/Combat/HostileRefManagerTest.cpp
   game/Combat/ThreatManagerTest.cpp
   game/Entities/ObjectTest.cpp
