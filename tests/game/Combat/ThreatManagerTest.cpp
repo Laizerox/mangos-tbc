@@ -17,6 +17,7 @@
  */
 
 #include "support/scene/Scene.h"
+#include "support/catch/Matchers.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -235,4 +236,29 @@ TEST_CASE("ThreatManager::addThreat from a no-threat spell adds no new target", 
         s.threat.addThreat(&s.mage, 600.0f, false, SPELL_SCHOOL_MASK_FIRE, &noThreat.GetEntry(), false);
         CHECK(s.threat.getThreat(&s.mage) == 700.0f);
     }
+}
+
+TEST_CASE("ThreatManager: a taunt makes the taunter the victim until the aura ends", "[world][threat]")
+{
+    ThreatScene s;
+    TestCreature& rogue = s.scene.Creature("Rogue").SetSide(Side::Raid).SetPositionNear(s.boss, 2.0f).Spawn();
+    SpellRow& taunt = s.scene.AddSpell(1101).SetDuration(5s);
+    taunt.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 0);
+    taunt.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_TAUNT;
+    s.threat.addThreatDirectly(&s.tank, 1000.0f, false);
+    s.threat.addThreatDirectly(&rogue, 100.0f, false);
+    // The raiders are creatures too: one with nothing on its own threat list leaves combat and
+    // takes its threat off the boss.
+    s.tank.getThreatManager().addThreatDirectly(&s.boss, 1.0f, false);
+    rogue.getThreatManager().addThreatDirectly(&s.boss, 1.0f, false);
+    REQUIRE(s.threat.getHostileTarget() == &s.tank);
+
+    REQUIRE(s.scene.Cast(rogue, 1101, s.boss) == SPELL_CAST_OK);
+    s.scene.Tick(100ms);
+    REQUIRE_THAT(s.boss, HasAura(1101));
+    CHECK(s.threat.getHostileTarget() == &rogue);
+
+    s.scene.RunFor(6s);
+    REQUIRE_THAT(s.boss, !HasAura(1101));
+    CHECK(s.threat.getHostileTarget() == &s.tank);
 }
