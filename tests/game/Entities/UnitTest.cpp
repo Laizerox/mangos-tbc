@@ -580,3 +580,28 @@ TEST_CASE("Unit: with no resistance a partial resist roll resists nothing", "[wo
     for (int i = 0; i < 100; ++i)
         CHECK(Unit::RollMagicResistanceMultiplierOutcomeAgainst(&caster, &target, SPELL_SCHOOL_MASK_FIRE, SPELL_DIRECT_DAMAGE, false) == 0.0f);
 }
+
+TEST_CASE("Creature: shield block value is half the level plus a twentieth of strength", "[world][unit]")
+{
+    Scene scene;
+    auto& unit = scene.Creature("Blocker").SetLevel(60).Spawn();
+    unit.SetStat(STAT_STRENGTH, 0);
+    CHECK(unit.GetShieldBlockValue() == 30);
+
+    unit.SetStat(STAT_STRENGTH, 119);
+    // 30 + 119 / 20, rounded down
+    CHECK(unit.GetShieldBlockValue() == 35);
+}
+
+TEST_CASE("Unit: a mob's block chance drops against higher skill but never rises against lower", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    auto& mob = scene.Creature("Mob").SetLevel(60).Spawn();
+    auto& lower = scene.Creature("Level 55").SetSide(Side::Raid).SetLevel(55).SetPositionNear(mob, 2.0f).Spawn();
+    auto& higher = scene.Creature("Level 63").SetSide(Side::Raid).SetLevel(63).SetPositionNear(mob, 2.0f).Spawn();
+
+    CHECK(mob.CalculateEffectiveBlockChance(&lower, BASE_ATTACK, nullptr) == 5.0f);
+    // 5 + (300 - 315) * 0.04
+    CHECK_THAT(mob.CalculateEffectiveBlockChance(&higher, BASE_ATTACK, nullptr), WithinAbs(4.4, 0.0001));
+}
