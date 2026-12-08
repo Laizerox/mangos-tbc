@@ -125,3 +125,77 @@ TEST_CASE("SpellMgr: the duration comes from the duration row", "[world][spells]
     CHECK(GetSpellDuration(&none.GetEntry()) == 0);    // no duration row
     CHECK(GetSpellDuration(nullptr) == 0);
 }
+
+TEST_CASE("SpellMgr: a spell refreshes instead of recasting only when every effect does", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_STAT;
+
+    CHECK(IsAuraSpellRefreshInsteadOfRecast(&row.GetEntry()));    // empty effects count as refreshing
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_PERIODIC_DAMAGE;
+    CHECK_FALSE(IsAuraSpellRefreshInsteadOfRecast(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: charm, possess and area charm auras are charm auras", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_POSSESS;
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_MOD_STUN;
+
+    CHECK(IsCharmAura(&row.GetEntry(), EFFECT_INDEX_0));
+    CHECK_FALSE(IsCharmAura(&row.GetEntry(), EFFECT_INDEX_1));
+}
+
+TEST_CASE("SpellMgr: a spell may target the dead by attribute, by being passive or by target flags", "[unit][spells]")
+{
+    SpellRow row(1);
+    CHECK_FALSE(IsAllowingDeadTarget(&row.GetEntry()));
+
+    SECTION("attribute")
+    {
+        row.GetEntry().AttributesEx2 = SPELL_ATTR_EX2_ALLOW_DEAD_TARGET;
+        CHECK(IsAllowingDeadTarget(&row.GetEntry()));
+    }
+    SECTION("passive")
+    {
+        row.GetEntry().Attributes = SPELL_ATTR_PASSIVE;
+        CHECK(IsAllowingDeadTarget(&row.GetEntry()));
+    }
+    SECTION("corpse target flag")
+    {
+        row.GetEntry().Targets = TARGET_FLAG_CORPSE_ALLY;
+        CHECK(IsAllowingDeadTarget(&row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: a seal is a paladin spell with a seal family flag cast on the caster", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().SpellFamilyName = SPELLFAMILY_PALADIN;
+    row.GetEntry().SpellFamilyFlags = ClassFamilyMask(0x0000000000000200);    // one of the seal flags
+    row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_0] = TARGET_UNIT_CASTER;
+
+    CHECK(IsSealSpell(&row.GetEntry()));
+    SECTION("cast on someone else it is the triggered effect, not the seal")
+    {
+        row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_0] = TARGET_UNIT_ENEMY;
+        CHECK_FALSE(IsSealSpell(&row.GetEntry()));
+    }
+    SECTION("the same flag in another class family is no seal")
+    {
+        row.GetEntry().SpellFamilyName = SPELLFAMILY_MAGE;
+        CHECK_FALSE(IsSealSpell(&row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: the trigger spell effects", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_TRIGGER_SPELL, TARGET_UNIT_CASTER, 0);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_TRIGGER_MISSILE, TARGET_UNIT_ENEMY, 0);
+
+    CHECK(IsSpellEffectTriggerSpell(&row.GetEntry(), EFFECT_INDEX_0));
+    CHECK(IsSpellEffectTriggerSpell(&row.GetEntry(), EFFECT_INDEX_1));
+    CHECK_FALSE(IsSpellEffectTriggerSpell(&row.GetEntry(), EFFECT_INDEX_2));
+    CHECK_FALSE(IsSpellEffectTriggerSpell(nullptr, EFFECT_INDEX_0));
+}
