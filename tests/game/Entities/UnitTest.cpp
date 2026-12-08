@@ -605,3 +605,54 @@ TEST_CASE("Unit: a mob's block chance drops against higher skill but never rises
     // 5 + (300 - 315) * 0.04
     CHECK_THAT(mob.CalculateEffectiveBlockChance(&higher, BASE_ATTACK, nullptr), WithinAbs(4.4, 0.0001));
 }
+
+namespace
+{
+    std::set<MeleeHitOutcome> RollOutcomes(TestCreature& attacker, TestCreature& victim, int rolls)
+    {
+        std::set<MeleeHitOutcome> outcomes;
+        for (int i = 0; i < rolls; ++i)
+            outcomes.insert(attacker.RollMeleeOutcomeAgainst(&victim, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL));
+        return outcomes;
+    }
+}
+
+TEST_CASE("Unit: melee against an evading target always evades", "[world][unit]")
+{
+    Scene scene;
+    auto& mob = scene.Creature("Mob").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(mob, 2.0f).Spawn();
+    mob.GetCombatManager().SetEvadeState(EVADE_HOME);
+    ScopedRandomSeed seed(7);
+
+    CHECK(RollOutcomes(raider, mob, 200) == std::set<MeleeHitOutcome> {MELEE_HIT_EVADE});
+}
+
+TEST_CASE("Unit: an always hit attacker always lands a normal hit", "[world][unit]")
+{
+    Scene scene;
+    auto& mob = scene.Creature("Mob").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(mob, 2.0f).Spawn();
+    raider.SetAlwaysHit(true);
+    ScopedRandomSeed seed(7);
+
+    CHECK(RollOutcomes(raider, mob, 200) == std::set<MeleeHitOutcome> {MELEE_HIT_NORMAL});
+}
+
+TEST_CASE("Unit: a stunned target cannot dodge, parry or block", "[world][unit]")
+{
+    Scene scene;
+    auto& mob = scene.Creature("Mob").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(mob, 2.0f).Spawn();
+    ScopedRandomSeed seed(7);
+
+    std::set<MeleeHitOutcome> const awake = RollOutcomes(raider, mob, 2'000);
+    REQUIRE(awake.count(MELEE_HIT_DODGE));
+
+    mob.SetStunned(true);
+    std::set<MeleeHitOutcome> const stunned = RollOutcomes(raider, mob, 2'000);
+    CHECK_FALSE(stunned.count(MELEE_HIT_DODGE));
+    CHECK_FALSE(stunned.count(MELEE_HIT_PARRY));
+    CHECK_FALSE(stunned.count(MELEE_HIT_BLOCK));
+    mob.SetStunned(false);
+}
