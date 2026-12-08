@@ -335,3 +335,52 @@ TEST_CASE("Unit: a creature's spell damage is scaled by the spell damage rate of
     // the normal rank rate stays at its default of 1
     CHECK(raider.GetHealth() == 9'400);
 }
+
+TEST_CASE("Unit: crushing blows start at 15% at 15 skill over the victim's defense", "[world][unit]")
+{
+    // 15% at a deficit of 15, then 2% per extra point (Unit::CalculateEffectiveCrushChance)
+    Scene scene;
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& sameLevel = scene.Creature("Level 60").SetLevel(60).SetPositionNear(raider, 2.0f).Spawn();
+    auto& twoAbove = scene.Creature("Level 62").SetLevel(62).SetPositionNear(raider, 2.0f).Spawn();
+    auto& threeAbove = scene.Creature("Level 63").SetLevel(63).SetPositionNear(raider, 2.0f).Spawn();
+    auto& fourAbove = scene.Creature("Level 64").SetLevel(64).SetPositionNear(raider, 2.0f).Spawn();
+
+    CHECK(sameLevel.CalculateEffectiveCrushChance(&raider, BASE_ATTACK) == 0.0f);
+    CHECK(twoAbove.CalculateEffectiveCrushChance(&raider, BASE_ATTACK) == 0.0f);
+    CHECK(threeAbove.CalculateEffectiveCrushChance(&raider, BASE_ATTACK) == 15.0f);
+    CHECK(fourAbove.CalculateEffectiveCrushChance(&raider, BASE_ATTACK) == 25.0f);
+}
+
+TEST_CASE("Unit: a world boss fights three levels above its target", "[world][unit]")
+{
+    Scene scene;
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetLevel(70).Spawn();
+    auto& boss = scene.Creature("Boss").SetLevel(73).SetElite(CREATURE_ELITE_WORLDBOSS).SetPositionNear(raider, 2.0f).Spawn();
+
+    CHECK(boss.GetLevelForTarget(&raider) == 73);
+    // 365 weapon skill against 350 defense
+    CHECK(boss.CalculateEffectiveCrushChance(&raider, BASE_ATTACK) == 15.0f);
+}
+
+TEST_CASE("Unit: glancing blows are 10% plus the defense over the attacker's weapon skill", "[world][unit]")
+{
+    Scene scene;
+    auto& attacker = scene.Creature("Attacker").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& sameLevel = scene.Creature("Level 60").SetLevel(60).SetPositionNear(attacker, 2.0f).Spawn();
+    auto& threeAbove = scene.Creature("Level 63").SetLevel(63).SetPositionNear(attacker, 2.0f).Spawn();
+
+    CHECK(attacker.CalculateEffectiveGlanceChance(&sameLevel, BASE_ATTACK) == 10.0f);
+    // 10 + (315 - 300)
+    CHECK(attacker.CalculateEffectiveGlanceChance(&threeAbove, BASE_ATTACK) == 25.0f);
+}
+
+TEST_CASE("Unit: a creature has 5% base dodge, parry and block", "[world][unit]")
+{
+    Scene scene;
+    auto& unit = scene.Creature("Target").Spawn();
+
+    CHECK(unit.GetDodgeChance() == 5.0f);
+    CHECK(unit.GetParryChance() == 5.0f);
+    CHECK(unit.GetBlockChance() == 5.0f);
+}
