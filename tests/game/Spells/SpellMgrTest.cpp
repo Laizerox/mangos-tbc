@@ -591,3 +591,74 @@ TEST_CASE("SpellMgr: most auras are removed on stacking", "[unit][spells]")
     CHECK_FALSE(IsAuraRemoveOnStacking(&row.GetEntry(), EFFECT_INDEX_0));
     CHECK(IsAuraRemoveOnStacking(&row.GetEntry(), EFFECT_INDEX_1));
 }
+
+TEST_CASE("SpellMgr: a spell with damage only is not binary", "[unit][spells]")
+{
+    SpellRow empty(1);
+    CHECK_FALSE(IsBinarySpell(empty.GetEntry()));
+
+    SpellRow fireball(2);
+    fireball.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 500);
+    CHECK_FALSE(IsBinarySpell(fireball.GetEntry()));
+
+    SpellRow dummy(3);
+    dummy.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_DUMMY, TARGET_UNIT_ENEMY, 0);
+    CHECK_FALSE(IsBinarySpell(dummy.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: a spell with no damage or only auras is binary", "[unit][spells]")
+{
+    SpellRow stun(1);
+    stun.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 0);
+    stun.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_STUN;
+    CHECK(IsBinarySpell(stun.GetEntry()));
+
+    SpellRow dot(2);
+    dot.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 50);
+    dot.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_PERIODIC_DAMAGE;
+    CHECK(IsBinarySpell(dot.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: damage with a side effect on the same target is binary", "[unit][spells]")
+{
+    // Frostbolt shape: damage and a slow on the same enemy
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 500);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, -40);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_MOD_DECREASE_SPEED;
+
+    CHECK(IsBinarySpell(row.GetEntry()));
+
+    SECTION("the damage effect alone is not binary")
+    {
+        CHECK_FALSE(IsBinarySpell(row.GetEntry(), EFFECT_MASK_INDEX_0));
+    }
+    SECTION("the side effect on another target is not binary")
+    {
+        row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_1] = TARGET_UNIT_CASTER;
+        CHECK_FALSE(IsBinarySpell(row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: a spell with a damage class is resistable", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().DmgClass = SPELL_DAMAGE_CLASS_NONE;
+    CHECK_FALSE(IsResistableSpell(&row.GetEntry()));
+
+    row.GetEntry().DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
+    CHECK(IsResistableSpell(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: a channeled delayed spell is a listed channel", "[unit][spells]")
+{
+    SpellRow fumping(39238);    // listed by id in IsChanneledDelayedSpell
+    CHECK_FALSE(IsChanneledDelayedSpell(&fumping.GetEntry()));
+
+    fumping.GetEntry().AttributesEx = SPELL_ATTR_EX_IS_CHANNELED;
+    CHECK(IsChanneledDelayedSpell(&fumping.GetEntry()));
+
+    SpellRow other(1);
+    other.GetEntry().AttributesEx = SPELL_ATTR_EX_IS_CHANNELED;
+    CHECK_FALSE(IsChanneledDelayedSpell(&other.GetEntry()));
+}
