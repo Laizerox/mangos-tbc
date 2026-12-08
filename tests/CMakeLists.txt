@@ -24,6 +24,7 @@ add_executable(test_game
   game/Maps/GridDefinesTest.cpp
   game/Maps/MapTest.cpp
   game/MotionGenerators/TargetedMovementGeneratorTest.cpp
+  game/Server/DBCStructureTest.cpp
   game/Server/OpcodesTest.cpp
   game/Server/WorldSessionTest.cpp
   game/Spells/SpellAurasTest.cpp
