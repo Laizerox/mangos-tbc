@@ -17,6 +17,7 @@
  */
 
 #include "support/scene/Scene.h"
+#include "support/world/ScopedConfig.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -314,4 +315,23 @@ TEST_CASE("Unit: a stat percent modifier scales the create stat", "[world][unit]
     // (40 + 20) * 1.5
     CHECK(unit.GetTotalStatValue(STAT_AGILITY) == 90.0f);
     CHECK(unit.GetStat(STAT_AGILITY) == 90.0f);
+}
+
+TEST_CASE("Unit: a creature's spell damage is scaled by the spell damage rate of its rank", "[world][unit]")
+{
+    ScopedConfig eliteRate(CONFIG_FLOAT_RATE_CREATURE_ELITE_ELITE_SPELLDAMAGE, 2.0f);
+    Scene scene;
+    scene.AddSpell(1228).SetDirectDamage(200);
+    auto& elite = scene.Creature("Elite").SetElite(CREATURE_ELITE_ELITE).Spawn();
+    auto& normal = scene.Creature("Normal").SetPositionNear(elite, 5.0f).Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(elite, 10.0f).Spawn();
+
+    REQUIRE(scene.Cast(elite, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK(raider.GetHealth() == 9'600);
+
+    REQUIRE(scene.Cast(normal, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    // the normal rank rate stays at its default of 1
+    CHECK(raider.GetHealth() == 9'400);
 }

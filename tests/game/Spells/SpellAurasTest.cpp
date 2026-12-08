@@ -698,3 +698,23 @@ TEST_CASE("Aura: a school immunity stops spell damage of its school", "[world][s
     scene.Tick(100ms);
     CHECK_THAT(raider, HasHealth(9'800));
 }
+
+TEST_CASE("Aura: a damage done percent aura scales the caster's spell damage of its school", "[world][spells]")
+{
+    Scene scene;
+    scene.AddSpell(1228).SetDirectDamage(200);
+    scene.AddSpell(1231).SetDirectDamage(200).SetSchool(SPELL_SCHOOL_MASK_FIRE);
+    SelfAura(scene, 1234, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, 50, SPELL_SCHOOL_MASK_SHADOW);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+    REQUIRE(scene.Cast(boss, 1234, boss) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    REQUIRE(scene.Cast(boss, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK_THAT(raider, HasHealth(9'700));
+
+    REQUIRE(scene.Cast(boss, 1231, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK_THAT(raider, HasHealth(9'500));
+}
