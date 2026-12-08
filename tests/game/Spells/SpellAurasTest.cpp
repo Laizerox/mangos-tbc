@@ -813,3 +813,35 @@ TEST_CASE("Aura: melee damage taken auras add a flat amount, then scale melee bu
     // the flat part can be left out
     CHECK(tank.MeleeDamageBonusTaken(&boss, 1000, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL, nullptr, EFFECT_INDEX_0, DIRECT_DAMAGE, 1, false) == 800);
 }
+
+TEST_CASE("Aura: a damage done versus creature type aura adds to melee hits on that type only", "[world][spells]")
+{
+    Scene scene;
+    // creature type masks are 1 << (type - 1)
+    SelfAura(scene, 1242, SPELL_AURA_MOD_DAMAGE_DONE_CREATURE, 30, 1 << (CREATURE_TYPE_HUMANOID - 1));
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).Spawn();
+    auto& humanoid = scene.Creature("Humanoid").SetType(CREATURE_TYPE_HUMANOID).SetPositionNear(raider, 2.0f).Spawn();
+    auto& beast = scene.Creature("Beast").SetType(CREATURE_TYPE_BEAST).SetPositionNear(raider, 2.0f).Spawn();
+    REQUIRE(scene.Cast(raider, 1242, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    CHECK(raider.MeleeDamageBonusDone(&humanoid, 1000, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL) == 1030);
+    CHECK(raider.MeleeDamageBonusDone(&beast, 1000, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL) == 1000);
+}
+
+TEST_CASE("Aura: an attacker attack power bonus on the target adds AP / 14 per second of swing", "[world][spells]")
+{
+    // Hunter's Mark shape: the aura sits on the target and helps everyone who hits it
+    Scene scene;
+    SpellRow& mark = scene.AddSpell(1243).SetDuration(60s);
+    mark.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 140);
+    mark.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS;
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetMelee(100.0f, 2s).SetPositionNear(boss, 2.0f).Spawn();
+    REQUIRE(scene.Cast(raider, 1243, boss) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(boss, HasAura(1243));
+
+    // 140 / 14 * 2.0 s
+    CHECK(raider.MeleeDamageBonusDone(&boss, 1000, BASE_ATTACK, SPELL_SCHOOL_MASK_NORMAL) == 1020);
+}
