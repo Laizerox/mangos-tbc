@@ -287,3 +287,26 @@ TEST_CASE("ThreatManager: a detaunt from the boss puts its target behind the oth
     REQUIRE_THAT(s.tank, !HasAura(1102));
     CHECK(s.threat.getHostileTarget() == &s.tank);
 }
+
+TEST_CASE("ThreatManager: a threat modifier aura scales the threat of its schools only", "[world][threat]")
+{
+    ThreatScene s;
+    SpellRow& fireThreat = s.scene.AddSpell(1103).SetDuration(60s);
+    fireThreat.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 50);
+    fireThreat.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_THREAT;
+    fireThreat.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = SPELL_SCHOOL_MASK_FIRE;
+    REQUIRE(s.scene.Cast(s.mage, 1103, s.mage) == SPELL_CAST_OK);
+    s.scene.Tick(100ms);
+    REQUIRE_THAT(s.mage, HasAura(1103));
+
+    s.threat.addThreat(&s.mage, 100.0f, false, SPELL_SCHOOL_MASK_FIRE, nullptr, false);
+    // 100 * 150%
+    CHECK(s.threat.getThreat(&s.mage) == 150.0f);
+
+    s.threat.addThreat(&s.mage, 100.0f, false, SPELL_SCHOOL_MASK_SHADOW, nullptr, false);
+    CHECK(s.threat.getThreat(&s.mage) == 250.0f);
+
+    s.mage.RemoveAurasDueToSpell(1103);
+    s.threat.addThreat(&s.mage, 100.0f, false, SPELL_SCHOOL_MASK_FIRE, nullptr, false);
+    CHECK(s.threat.getThreat(&s.mage) == 350.0f);
+}
