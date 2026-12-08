@@ -384,3 +384,30 @@ TEST_CASE("Unit: a creature has 5% base dodge, parry and block", "[world][unit]"
     CHECK(unit.GetParryChance() == 5.0f);
     CHECK(unit.GetBlockChance() == 5.0f);
 }
+
+TEST_CASE("Unit: melee against a mob three levels higher misses 9%, is dodged 6.5% and parried 14%", "[world][unit]")
+{
+    // 300 weapon skill against 315 defense, the pre-WotLK NPC bonuses in Unit::CalculateEffective*Chance
+    Scene scene;
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& boss = scene.Creature("Level 63").SetLevel(63).SetPositionNear(raider, 2.0f).Spawn();
+
+    // 5 + 10 * 0.1 + 5 * 0.2 + 5 * 0.4
+    CHECK_THAT(raider.CalculateEffectiveMissChance(&boss, BASE_ATTACK, nullptr), Catch::Matchers::WithinAbs(9.0, 0.0001));
+    // 5 + 15 * 0.1
+    CHECK_THAT(boss.CalculateEffectiveDodgeChance(&raider, BASE_ATTACK, nullptr), Catch::Matchers::WithinAbs(6.5, 0.0001));
+    // 5 + 15 * 0.6
+    CHECK_THAT(boss.CalculateEffectiveParryChance(&raider, BASE_ATTACK, nullptr), Catch::Matchers::WithinAbs(14.0, 0.0001));
+}
+
+TEST_CASE("Unit: melee against the same level misses, is dodged and parried 5%", "[world][unit]")
+{
+    Scene scene;
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& mob = scene.Creature("Level 60").SetLevel(60).SetPositionNear(raider, 2.0f).Spawn();
+
+    CHECK(raider.CalculateEffectiveMissChance(&mob, BASE_ATTACK, nullptr) == 5.0f);
+    CHECK(mob.CalculateEffectiveDodgeChance(&raider, BASE_ATTACK, nullptr) == 5.0f);
+    CHECK(mob.CalculateEffectiveParryChance(&raider, BASE_ATTACK, nullptr) == 5.0f);
+    CHECK(mob.CalculateEffectiveParryChance(&raider, RANGED_ATTACK, nullptr) == 0.0f);
+}
