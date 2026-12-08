@@ -488,3 +488,60 @@ TEST_CASE("Unit: a creature's melee crit is 5%, 1% less per level the target has
     // 5 + (300 - 315) * 0.2
     CHECK_THAT(raider.CalculateEffectiveCritChance(&threeAbove, BASE_ATTACK, nullptr), Catch::Matchers::WithinAbs(2.0, 0.0001));
 }
+
+TEST_CASE("Unit: magic resistance percent is resistance / attacker skill * 75%", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    auto& caster = scene.Creature("Caster").SetLevel(60).Spawn();
+    auto& target = scene.Creature("Target").SetSide(Side::Raid).SetLevel(60).SetPositionNear(caster, 10.0f).Spawn();
+    target.SetResistance(SPELL_SCHOOL_FIRE, 150);
+    target.SetResistance(SPELL_SCHOOL_HOLY, 300);
+
+    // 150 / 300 * 100 * 0.75
+    CHECK_THAT(target.CalculateEffectiveMagicResistancePercent(&caster, SPELL_SCHOOL_MASK_FIRE), WithinAbs(37.5, 0.0001));
+    // holy resistance is never used, and physical damage ignores resistances
+    CHECK(target.CalculateEffectiveMagicResistancePercent(&caster, SPELL_SCHOOL_MASK_HOLY) == 0.0f);
+    CHECK(target.CalculateEffectiveMagicResistancePercent(&caster, SPELL_SCHOOL_MASK_NORMAL) == 0.0f);
+
+    target.SetResistance(SPELL_SCHOOL_FIRE, 1000);
+    CHECK(target.CalculateEffectiveMagicResistancePercent(&caster, SPELL_SCHOOL_MASK_FIRE) == 75.0f);
+}
+
+TEST_CASE("Unit: a mob above the caster's level resists 0.4% per skill point of difference", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    auto& caster = scene.Creature("Caster").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& mob = scene.Creature("Level 63").SetLevel(63).SetPositionNear(caster, 10.0f).Spawn();
+
+    // 0.4 * (315 - 300)
+    CHECK_THAT(mob.CalculateEffectiveMagicResistancePercent(&caster, SPELL_SCHOOL_MASK_FIRE), WithinAbs(6.0, 0.0001));
+}
+
+TEST_CASE("Unit: a multi-school spell uses the lowest resistance of its schools", "[world][unit]")
+{
+    Scene scene;
+    auto& caster = scene.Creature("Caster").SetLevel(60).Spawn();
+    auto& target = scene.Creature("Target").SetSide(Side::Raid).SetLevel(60).SetPositionNear(caster, 10.0f).Spawn();
+    SpellSchoolMask const frostfire = SpellSchoolMask(SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST);
+
+    target.SetResistance(SPELL_SCHOOL_FIRE, 300);
+    target.SetResistance(SPELL_SCHOOL_FROST, 0);
+    CHECK(target.CalculateEffectiveMagicResistancePercent(&caster, frostfire) == 0.0f);
+}
+
+TEST_CASE("Unit: a multi-school spell uses the lowest resistance even when the first school has none",
+    "[world][unit][known-bug][!shouldfail]")
+{
+    // CalculateEffectiveMagicResistancePercent treats a resistance of 0 as "none picked yet", so a 0 in
+    // the first school (fire comes before frost) is replaced by the higher frost resistance.
+    Scene scene;
+    auto& caster = scene.Creature("Caster").SetLevel(60).Spawn();
+    auto& target = scene.Creature("Target").SetSide(Side::Raid).SetLevel(60).SetPositionNear(caster, 10.0f).Spawn();
+    SpellSchoolMask const frostfire = SpellSchoolMask(SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST);
+
+    target.SetResistance(SPELL_SCHOOL_FIRE, 0);
+    target.SetResistance(SPELL_SCHOOL_FROST, 300);
+    CHECK(target.CalculateEffectiveMagicResistancePercent(&caster, frostfire) == 0.0f);
+}
