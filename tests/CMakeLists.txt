@@ -11,6 +11,7 @@ endif()
 add_subdirectory(support)
 
 add_executable(test_game
+  framework/GameSystem/TypeContainerTest.cpp
   framework/Utilities/EventProcessorTest.cpp
   framework/Utilities/LinkedListTest.cpp
   framework/Utilities/LinkedReference/RefManagerTest.cpp
