@@ -1,0 +1,42 @@
+/*
+ * This file is part of the CMaNGOS Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+
+#include "support/scene/Scene.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+using namespace MaNGOS::Test;
+
+TEST_CASE("Creature: armor is the armor modifiers plus two per point of agility", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    // Creature::UpdateEntry turns this on; the scene builds the creature without it
+    unit.SetCanModifyStats(true);
+    REQUIRE(unit.GetArmor() == 0);
+
+    unit.HandleStatModifier(UNIT_MOD_ARMOR, BASE_VALUE, 1000.0f, true);
+    CHECK(unit.GetArmor() == 1000);
+
+    unit.SetCreateStat(STAT_AGILITY, 60.0f);
+    unit.UpdateStats(STAT_AGILITY);
+    // 1000 + 60 * 2
+    CHECK(unit.GetArmor() == 1120);
+    // the agility part is added only while the field is written
+    CHECK(unit.GetModifierValue(UNIT_MOD_ARMOR, TOTAL_VALUE) == 0.0f);
+}

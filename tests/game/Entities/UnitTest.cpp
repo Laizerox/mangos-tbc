@@ -300,3 +300,18 @@ TEST_CASE("Unit::HandleStatModifier stores the modifier but updates no field whi
     CHECK(unit.GetModifierValue(UNIT_MOD_RESISTANCE_NATURE, BASE_VALUE) == 40.0f);
     CHECK(unit.GetResistance(SPELL_SCHOOL_NATURE) == 0);
 }
+
+TEST_CASE("Unit: a stat percent modifier scales the create stat", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateStat(STAT_AGILITY, 40.0f);
+
+    unit.HandleStatModifier(UNIT_MOD_STAT_AGILITY, BASE_VALUE, 20.0f, true);
+    unit.HandleStatModifier(UNIT_MOD_STAT_AGILITY, TOTAL_PCT, 50.0f, true);
+
+    // (40 + 20) * 1.5
+    CHECK(unit.GetTotalStatValue(STAT_AGILITY) == 90.0f);
+    CHECK(unit.GetStat(STAT_AGILITY) == 90.0f);
+}
