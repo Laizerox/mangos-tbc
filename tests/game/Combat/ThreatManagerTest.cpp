@@ -262,3 +262,28 @@ TEST_CASE("ThreatManager: a taunt makes the taunter the victim until the aura en
     REQUIRE_THAT(s.boss, !HasAura(1101));
     CHECK(s.threat.getHostileTarget() == &s.tank);
 }
+
+TEST_CASE("ThreatManager: a detaunt from the boss puts its target behind the others until the aura ends", "[world][threat]")
+{
+    ThreatScene s;
+    TestCreature& rogue = s.scene.Creature("Rogue").SetSide(Side::Raid).SetPositionNear(s.boss, 2.0f).Spawn();
+    SpellRow& detaunt = s.scene.AddSpell(1102).SetDuration(5s);
+    detaunt.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 0);
+    detaunt.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_DETAUNT;
+    s.threat.addThreatDirectly(&s.tank, 1000.0f, false);
+    s.threat.addThreatDirectly(&rogue, 100.0f, false);
+    // The raiders are creatures too: one with nothing on its own threat list leaves combat and
+    // takes its threat off the boss.
+    s.tank.getThreatManager().addThreatDirectly(&s.boss, 1.0f, false);
+    rogue.getThreatManager().addThreatDirectly(&s.boss, 1.0f, false);
+    REQUIRE(s.threat.getHostileTarget() == &s.tank);
+
+    REQUIRE(s.scene.Cast(s.boss, 1102, s.tank) == SPELL_CAST_OK);
+    s.scene.Tick(100ms);
+    REQUIRE_THAT(s.tank, HasAura(1102));
+    CHECK(s.threat.getHostileTarget() == &rogue);
+
+    s.scene.RunFor(6s);
+    REQUIRE_THAT(s.tank, !HasAura(1102));
+    CHECK(s.threat.getHostileTarget() == &s.tank);
+}
