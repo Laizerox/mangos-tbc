@@ -20,6 +20,7 @@
 #include "support/catch/Matchers.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 using namespace MaNGOS::Test;
 
@@ -284,4 +285,42 @@ TEST_CASE("Aura: a percent stat aura does nothing on a creature", "[world][spell
     scene.Tick(100ms);
     REQUIRE_THAT(unit, HasAura(1211));
     CHECK(unit.GetStat(STAT_AGILITY) == 40.0f);
+}
+
+TEST_CASE("Aura: a speed aura raises the run speed rate and gives it back on removal", "[world][spells]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    SelfAura(scene, 1212, SPELL_AURA_MOD_INCREASE_SPEED, 40, 0);
+    auto& unit = scene.Creature("Runner").Spawn();
+    REQUIRE(unit.GetSpeedRate(MOVE_RUN) == 1.0f);
+
+    REQUIRE(scene.Cast(unit, 1212, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK_THAT(unit.GetSpeedRate(MOVE_RUN), WithinAbs(1.4, 0.0001));
+
+    unit.RemoveAurasDueToSpell(1212);
+    CHECK_THAT(unit.GetSpeedRate(MOVE_RUN), WithinAbs(1.0, 0.0001));
+}
+
+TEST_CASE("Aura: a slow multiplies the run speed after the speed bonus", "[world][spells]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    SelfAura(scene, 1212, SPELL_AURA_MOD_INCREASE_SPEED, 40, 0);
+    SpellRow& slow = scene.AddSpell(1213).SetDuration(60s);
+    slow.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, -50);
+    slow.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_DECREASE_SPEED;
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+
+    REQUIRE(scene.Cast(boss, 1213, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(raider, HasAura(1213));
+    CHECK_THAT(raider.GetSpeedRate(MOVE_RUN), WithinAbs(0.5, 0.0001));
+
+    REQUIRE(scene.Cast(raider, 1212, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    // 1.4 * 0.5
+    CHECK_THAT(raider.GetSpeedRate(MOVE_RUN), WithinAbs(0.7, 0.0001));
 }
