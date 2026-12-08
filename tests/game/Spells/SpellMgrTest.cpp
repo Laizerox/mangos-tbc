@@ -790,3 +790,83 @@ TEST_CASE("SpellMgr: a spell requires a target when any mode is a unit target", 
     row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_0] = TARGET_UNIT_ENEMY;
     CHECK_FALSE(HasMissingTargetFromClient(&row.GetEntry()));
 }
+
+TEST_CASE("SpellMgr: AI autocasts a spell unless it is passive or marked not to", "[unit][spells]")
+{
+    SpellRow row(1);
+    CHECK(IsAutocastable(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_NO_AUTOCAST_AI;
+    CHECK_FALSE(IsAutocastable(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx = 0;
+    row.GetEntry().Attributes = SPELL_ATTR_PASSIVE;
+    CHECK_FALSE(IsAutocastable(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: auras are removed on evade unless they fly, charm or are marked to stay", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_STAT;
+    CHECK(IsSpellRemovedOnEvade(&row.GetEntry()));
+
+    SECTION("fly aura")
+    {
+        row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_FLY;
+        CHECK_FALSE(IsSpellRemovedOnEvade(&row.GetEntry()));
+    }
+    SECTION("possess aura")
+    {
+        row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_POSSESS;
+        CHECK_FALSE(IsSpellRemovedOnEvade(&row.GetEntry()));
+    }
+    SECTION("stays after combat")
+    {
+        row.GetEntry().AttributesEx = SPELL_ATTR_EX_AURA_STAYS_AFTER_COMBAT;
+        CHECK_FALSE(IsSpellRemovedOnEvade(&row.GetEntry()));
+    }
+    SECTION("listed by id")
+    {
+        SpellRow innerFire(588);    // Inner Fire (Rank 1)
+        CHECK_FALSE(IsSpellRemovedOnEvade(&innerFire.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: a root immunity on the caster that purges ignores root", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_MECHANIC_IMMUNITY;
+    row.GetEntry().EffectMiscValue[EFFECT_INDEX_1] = MECHANIC_ROOT;
+    CHECK_FALSE(IsIgnoreRootSpell(&row.GetEntry()));
+
+    row.GetEntry().AttributesEx = SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT;
+    CHECK(IsIgnoreRootSpell(&row.GetEntry()));
+
+    row.GetEntry().EffectMiscValue[EFFECT_INDEX_1] = MECHANIC_STUN;
+    CHECK_FALSE(IsIgnoreRootSpell(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: removing all movement and control loss is a charm immunity in effect 0 only", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+    entry.EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MECHANIC_IMMUNITY;
+    entry.EffectMiscValue[EFFECT_INDEX_0] = MECHANIC_CHARM;    // 1
+    entry.AttributesEx = SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT;
+    CHECK(IsSpellRemoveAllMovementAndControlLossEffects(&entry));
+
+    entry.EffectApplyAuraName[EFFECT_INDEX_2] = SPELL_AURA_MOD_STAT;
+    CHECK_FALSE(IsSpellRemoveAllMovementAndControlLossEffects(&entry));
+}
+
+TEST_CASE("SpellMgr: an outdoor passive is recast outdoors", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().Attributes = SPELL_ATTR_ONLY_OUTDOORS;
+    CHECK_FALSE(IsNeedCastSpellAtOutdoor(&row.GetEntry()));
+
+    row.GetEntry().Attributes = SPELL_ATTR_ONLY_OUTDOORS | SPELL_ATTR_PASSIVE;
+    CHECK(IsNeedCastSpellAtOutdoor(&row.GetEntry()));
+}
