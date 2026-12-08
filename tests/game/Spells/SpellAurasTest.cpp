@@ -209,3 +209,79 @@ TEST_CASE("Aura: a stat aura raises one stat, or every stat with misc value -1",
         CHECK(unit.GetStat(STAT_SPIRIT) == 25.0f);
     }
 }
+
+namespace
+{
+    // A creature whose max health comes from the health modifiers: 1000 at full health.
+    TestCreature& HealthTarget(Scene& scene)
+    {
+        auto& unit = scene.Creature("Target").Spawn();
+        unit.SetCanModifyStats(true);
+        unit.SetCreateHealth(1000);
+        unit.UpdateMaxHealth();
+        unit.SetHealth(1000);
+        return unit;
+    }
+}
+
+TEST_CASE("Aura: an increase health aura raises the max but not the current health", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1208, SPELL_AURA_MOD_INCREASE_HEALTH, 500, 0);
+    auto& unit = HealthTarget(scene);
+    unit.SetHealth(600);
+
+    REQUIRE(scene.Cast(unit, 1208, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK(unit.GetMaxHealth() == 1500);
+    CHECK(unit.GetHealth() == 600);
+
+    unit.RemoveAurasDueToSpell(1208);
+    CHECK(unit.GetMaxHealth() == 1000);
+    CHECK(unit.GetHealth() == 600);
+}
+
+TEST_CASE("Aura: an increase max health aura keeps the health percentage", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1209, SPELL_AURA_MOD_INCREASE_MAX_HEALTH, 1000, 0);
+    auto& unit = HealthTarget(scene);
+    unit.SetHealth(500);
+
+    REQUIRE(scene.Cast(unit, 1209, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK(unit.GetMaxHealth() == 2000);
+    CHECK(unit.GetHealth() == 1000);
+
+    unit.RemoveAurasDueToSpell(1209);
+    CHECK(unit.GetMaxHealth() == 1000);
+    CHECK(unit.GetHealth() == 500);
+}
+
+TEST_CASE("Aura: an increase health percent aura scales the max health", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1210, SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT, 20, 0);
+    auto& unit = HealthTarget(scene);
+
+    REQUIRE(scene.Cast(unit, 1210, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK(unit.GetMaxHealth() == 1200);
+    CHECK(unit.GetHealth() == 1000);
+}
+
+TEST_CASE("Aura: a percent stat aura does nothing on a creature", "[world][spells]")
+{
+    // only players have base stats (Aura::HandleModPercentStat)
+    Scene scene;
+    SelfAura(scene, 1211, SPELL_AURA_MOD_PERCENT_STAT, 50, STAT_AGILITY);
+    auto& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateStat(STAT_AGILITY, 40.0f);
+    unit.UpdateStats(STAT_AGILITY);
+
+    REQUIRE(scene.Cast(unit, 1211, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(unit, HasAura(1211));
+    CHECK(unit.GetStat(STAT_AGILITY) == 40.0f);
+}
