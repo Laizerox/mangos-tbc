@@ -367,3 +367,77 @@ TEST_CASE("Aura: a root of another school does not freeze", "[world][spells]")
     CHECK(raider.IsImmobilizedState());
     CHECK_FALSE(raider.HasAuraState(AURA_STATE_FROZEN));
 }
+
+namespace
+{
+    SpellRow& EnemyAura(Scene& scene, uint32 id, uint32 auraType, SpellSchoolMask school = SPELL_SCHOOL_MASK_SHADOW)
+    {
+        SpellRow& row = scene.AddSpell(id).SetDuration(60s).SetSchool(school);
+        row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_ENEMY, 0);
+        row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = auraType;
+        return row;
+    }
+}
+
+TEST_CASE("Aura: a frost stun stuns and freezes until it is removed", "[world][spells]")
+{
+    Scene scene;
+    EnemyAura(scene, 1216, SPELL_AURA_MOD_STUN, SPELL_SCHOOL_MASK_FROST);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+
+    REQUIRE(scene.Cast(boss, 1216, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(raider, HasAura(1216));
+    CHECK(raider.IsStunned());
+    CHECK(raider.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED));
+    CHECK(raider.HasAuraState(AURA_STATE_FROZEN));
+
+    raider.RemoveAurasDueToSpell(1216);
+    CHECK_FALSE(raider.IsStunned());
+    CHECK_FALSE(raider.HasAuraState(AURA_STATE_FROZEN));
+}
+
+TEST_CASE("Aura: a stun that breaks on damage makes the boss turn to another target", "[world][spells]")
+{
+    Scene scene;
+    EnemyAura(scene, 1217, SPELL_AURA_MOD_STUN).GetEntry().AuraInterruptFlags = AURA_INTERRUPT_FLAG_DAMAGE;
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& tank = scene.Creature("Tank").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    auto& healer = scene.Creature("Healer").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    ThreatManager& threat = boss.getThreatManager();
+    threat.addThreatDirectly(&tank, 1000.0f, false);
+    threat.addThreatDirectly(&healer, 100.0f, false);
+    // The raiders are creatures too: one with nothing on its own threat list leaves combat and
+    // takes its threat off the boss.
+    tank.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+    healer.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+    REQUIRE(threat.getHostileTarget() == &tank);
+
+    REQUIRE(scene.Cast(boss, 1217, tank) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(tank, HasAura(1217));
+
+    CHECK(threat.getHostileTarget() == &healer);
+}
+
+TEST_CASE("Aura: a silence stops a silenceable cast", "[world][spells]")
+{
+    Scene scene;
+    scene.AddSpell(1218).SetCastTime(3s).SetDirectDamage(100);
+    EnemyAura(scene, 1219, SPELL_AURA_MOD_SILENCE);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+
+    REQUIRE(scene.Cast(boss, 1218, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE(boss.IsNonMeleeSpellCasted(false));
+
+    REQUIRE(scene.Cast(raider, 1219, boss) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(boss, HasAura(1219));
+    CHECK(boss.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SILENCED));
+    CHECK_FALSE(boss.IsNonMeleeSpellCasted(false));
+    scene.RunFor(4s);
+    CHECK_THAT(raider, HasHealth(10'000));
+}
