@@ -40,3 +40,61 @@ TEST_CASE("Creature: armor is the armor modifiers plus two per point of agility"
     // the agility part is added only while the field is written
     CHECK(unit.GetModifierValue(UNIT_MOD_ARMOR, TOTAL_VALUE) == 0.0f);
 }
+
+TEST_CASE("Unit: the first 20 stamina give 1 health each, the rest 10", "[unit][stats]")
+{
+    CHECK(Unit::GetHealthBonusFromStamina(0.0f) == 0.0f);
+    CHECK(Unit::GetHealthBonusFromStamina(15.0f) == 15.0f);
+    CHECK(Unit::GetHealthBonusFromStamina(20.0f) == 20.0f);
+    // 20 + 30 * 10
+    CHECK(Unit::GetHealthBonusFromStamina(50.0f) == 320.0f);
+}
+
+TEST_CASE("Unit: the first 20 intellect give 1 mana each, the rest 15", "[unit][stats]")
+{
+    CHECK(Unit::GetManaBonusFromIntellect(10.0f) == 10.0f);
+    CHECK(Unit::GetManaBonusFromIntellect(20.0f) == 20.0f);
+    // 20 + 80 * 15
+    CHECK(Unit::GetManaBonusFromIntellect(100.0f) == 1220.0f);
+}
+
+TEST_CASE("Creature: max health is create health through the health modifiers", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateHealth(1000);
+
+    unit.HandleStatModifier(UNIT_MOD_HEALTH, TOTAL_VALUE, 200.0f, true);
+    CHECK(unit.GetMaxHealth() == 1200);
+
+    unit.HandleStatModifier(UNIT_MOD_HEALTH, TOTAL_PCT, 50.0f, true);
+    // (1000 + 200) * 1.5
+    CHECK(unit.GetMaxHealth() == 1800);
+}
+
+TEST_CASE("Creature: stamina above the create stamina adds health", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateHealth(1000);
+    unit.SetCreateStat(STAT_STAMINA, 30.0f);
+
+    unit.HandleStatModifier(UNIT_MOD_STAT_STAMINA, BASE_VALUE, 10.0f, true);
+    // bonus(40) - bonus(30) = (20 + 200) - (20 + 100)
+    CHECK(unit.GetMaxHealth() == 1100);
+}
+
+TEST_CASE("Creature: a fixed max health ignores the health modifiers", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateHealth(1000);
+    unit.SetFixedMaxHealth(5000);
+
+    unit.HandleStatModifier(UNIT_MOD_HEALTH, TOTAL_PCT, 50.0f, true);
+
+    CHECK(unit.GetMaxHealth() == 5000);
+}
