@@ -26,6 +26,7 @@ add_executable(test_game
   shared/Auth/CryptoHashTest.cpp
   shared/Auth/HMACSHA1Test.cpp
   shared/Auth/SRP6Test.cpp
+  shared/Config/ConfigTest.cpp
   shared/Util/ByteBufferTest.cpp
   shared/Util/TimerTest.cpp
   shared/Util/UtilTest.cpp
