@@ -318,3 +318,54 @@ TEST_CASE("SpellMgr: GetSpellSchoolMask reads the school mask", "[unit][spells]"
 
     CHECK(GetSpellSchoolMask(&row.GetEntry()) == SpellSchoolMask(SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST));
 }
+
+TEST_CASE("SpellMgr: a target mode has one filter", "[unit][spells]")
+{
+    CHECK(IsHostileTarget(TARGET_UNIT_ENEMY));
+    CHECK(IsFriendlyTarget(TARGET_UNIT_FRIEND));
+    CHECK(IsFriendlyTarget(TARGET_UNIT_CASTER));
+    CHECK(IsNeutralTarget(TARGET_UNIT));
+    CHECK(IsScriptTarget(TARGET_UNIT_SCRIPT_NEAR_CASTER));
+
+    CHECK_FALSE(IsFriendlyTarget(TARGET_UNIT_ENEMY));
+    CHECK_FALSE(IsHostileTarget(TARGET_UNIT_FRIEND));
+    CHECK_FALSE(IsNeutralTarget(TARGET_UNIT_ENEMY));
+    CHECK_FALSE(IsScriptTarget(TARGET_UNIT));
+}
+
+TEST_CASE("SpellMgr: party and raid target modes are not friendly targets", "[unit][spells]")
+{
+    // They have their own filters, so IsPositiveEffectTargetMode reaches its unhandled branch for them.
+    CHECK_FALSE(IsFriendlyTarget(TARGET_UNIT_PARTY));
+    CHECK_FALSE(IsFriendlyTarget(TARGET_UNIT_RAID));
+    CHECK_FALSE(IsNeutralTarget(TARGET_UNIT_PARTY));
+}
+
+TEST_CASE("SpellMgr: a target mode past the table has no filter", "[unit][spells]")
+{
+    CHECK_FALSE(IsHostileTarget(MAX_SPELL_TARGETS));
+    CHECK_FALSE(IsFriendlyTarget(MAX_SPELL_TARGETS));
+    CHECK_FALSE(IsNeutralTarget(MAX_SPELL_TARGETS));
+    CHECK_FALSE(IsScriptTarget(MAX_SPELL_TARGETS));
+}
+
+TEST_CASE("SpellMgr: an effect is positive or negative if either target mode is", "[unit][spells]")
+{
+    CHECK(IsEffectTargetPositive(TARGET_UNIT_FRIEND, TARGET_NONE));
+    CHECK(IsEffectTargetPositive(TARGET_UNIT_ENEMY, TARGET_UNIT_CASTER));
+    CHECK_FALSE(IsEffectTargetPositive(TARGET_UNIT_ENEMY, TARGET_NONE));
+
+    CHECK(IsEffectTargetNegative(TARGET_NONE, TARGET_UNIT_ENEMY));
+    CHECK_FALSE(IsEffectTargetNegative(TARGET_UNIT_FRIEND, TARGET_UNIT));
+
+    CHECK(IsEffectTargetScript(TARGET_UNIT, TARGET_UNIT_SCRIPT_NEAR_CASTER));
+    CHECK_FALSE(IsEffectTargetScript(TARGET_UNIT, TARGET_NONE));
+}
+
+TEST_CASE("SpellMgr: an effect is neutral only if both target modes are", "[unit][spells]")
+{
+    CHECK(IsEffectTargetNeutral(TARGET_UNIT, TARGET_UNIT));
+    // TARGET_NONE has the neutral filter, so an empty target B keeps the effect neutral
+    CHECK(IsEffectTargetNeutral(TARGET_UNIT, TARGET_NONE));
+    CHECK_FALSE(IsEffectTargetNeutral(TARGET_UNIT, TARGET_UNIT_ENEMY));
+}
