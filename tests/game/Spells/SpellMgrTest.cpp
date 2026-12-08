@@ -450,3 +450,85 @@ TEST_CASE("SpellMgr: a mana energize crits only for a class spell with a damage 
     row.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = POWER_RAGE;
     CHECK_FALSE(IsSpellEffectAbleToCrit(&row.GetEntry(), EFFECT_INDEX_0));
 }
+
+TEST_CASE("SpellMgr: GetDispellMask gives one bit per dispel type", "[unit][spells]")
+{
+    CHECK(GetDispellMask(DISPEL_MAGIC) == 0x02u);
+    CHECK(GetDispellMask(DISPEL_POISON) == 0x10u);
+    CHECK(GetDispellMask(DISPEL_ENRAGE) == 0x200u);
+    // magic, curse, disease and poison
+    CHECK(GetDispellMask(DISPEL_ALL) == 0x1Eu);
+    // a few spells have -1 as dispel type
+    CHECK(GetDispellMask(DispelType(-1)) == 0u);
+}
+
+TEST_CASE("SpellMgr: area effect target modes", "[unit][spells]")
+{
+    CHECK(IsAreaEffectTarget(TARGET_ENUM_UNITS_ENEMY_AOE_AT_SRC_LOC));
+    CHECK(IsAreaEffectTarget(TARGET_ENUM_UNITS_PARTY_WITHIN_CASTER_RANGE));
+    CHECK_FALSE(IsAreaEffectTarget(TARGET_UNIT_ENEMY));
+    CHECK_FALSE(IsAreaEffectTarget(TARGET_UNIT_CASTER));
+
+    CHECK(IsAreaEffectPositiveTarget(TARGET_ENUM_UNITS_PARTY_WITHIN_CASTER_RANGE));
+    CHECK_FALSE(IsAreaEffectPositiveTarget(TARGET_ENUM_UNITS_ENEMY_AOE_AT_SRC_LOC));
+}
+
+TEST_CASE("SpellMgr: a spell is area of effect if any effect has an area target", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_UNIT_ENEMY, 100);
+    CHECK_FALSE(IsAreaOfEffectSpell(&row.GetEntry()));
+
+    SECTION("area in target B of the last effect")
+    {
+        row.GetEntry().EffectImplicitTargetB[EFFECT_INDEX_2] = TARGET_ENUM_UNITS_ENEMY_AOE_AT_DEST_LOC;
+        CHECK(IsAreaOfEffectSpell(&row.GetEntry()));
+    }
+    SECTION("area in target A of the second effect")
+    {
+        row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_1] = TARGET_ENUM_UNITS_FRIEND_AOE_AT_SRC_LOC;
+        CHECK(IsAreaOfEffectSpell(&row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: a passive stacks with its ranks only when it applies no aura", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_LEARN_SPELL, TARGET_UNIT_CASTER, 0);
+    CHECK_FALSE(IsPassiveSpellStackableWithRanks(&row.GetEntry()));
+
+    row.GetEntry().Attributes = SPELL_ATTR_PASSIVE;
+    CHECK(IsPassiveSpellStackableWithRanks(&row.GetEntry()));
+
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_APPLY_AREA_AURA_PARTY, TARGET_UNIT_CASTER, 0);
+    CHECK_FALSE(IsPassiveSpellStackableWithRanks(&row.GetEntry()));
+}
+
+TEST_CASE("SpellMgr: a spell ignores line of sight by attribute or by id", "[unit][spells]")
+{
+    SpellRow plain(1);
+    CHECK_FALSE(IsIgnoreLosSpell(&plain.GetEntry()));
+
+    plain.GetEntry().AttributesEx2 = SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT;
+    CHECK(IsIgnoreLosSpell(&plain.GetEntry()));
+
+    SpellRow magicWings(24742);    // listed by id in IsIgnoreLosSpell
+    CHECK(IsIgnoreLosSpell(&magicWings.GetEntry()));
+
+    SECTION("the always line of sight attribute wins")
+    {
+        plain.GetEntry().AttributesEx5 = SPELL_ATTR_EX5_ALWAYS_LINE_OF_SIGHT;
+        magicWings.GetEntry().AttributesEx5 = SPELL_ATTR_EX5_ALWAYS_LINE_OF_SIGHT;
+        CHECK_FALSE(IsIgnoreLosSpell(&plain.GetEntry()));
+        CHECK_FALSE(IsIgnoreLosSpell(&magicWings.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: a cast with range index 13 ignores line of sight", "[unit][spells]")
+{
+    SpellRow row(1);
+    CHECK_FALSE(IsIgnoreLosSpellCast(&row.GetEntry()));
+
+    row.GetEntry().rangeIndex = 13;
+    CHECK(IsIgnoreLosSpellCast(&row.GetEntry()));
+}
