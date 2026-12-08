@@ -128,3 +128,84 @@ TEST_CASE("Aura: a weaker exclusive resistance aura changes nothing", "[world][s
     unit.RemoveAurasDueToSpell(1201);
     CHECK(unit.GetResistance(SPELL_SCHOOL_FIRE) == 0);
 }
+
+namespace
+{
+    SpellRow& SelfAura(Scene& scene, uint32 id, uint32 auraType, int32 amount, int32 miscValue)
+    {
+        SpellRow& row = scene.AddSpell(id).SetDuration(60s);
+        row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, amount);
+        row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = auraType;
+        row.GetEntry().EffectMiscValue[EFFECT_INDEX_0] = miscValue;
+        return row;
+    }
+}
+
+TEST_CASE("Aura: a resistance percent aura scales the total, a base percent aura only the base", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1203, SPELL_AURA_MOD_RESISTANCE_PCT, 50, SPELL_SCHOOL_MASK_FROST);
+    SelfAura(scene, 1204, SPELL_AURA_MOD_BASE_RESISTANCE_PCT, 50, SPELL_SCHOOL_MASK_FROST);
+    auto& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FROST, BASE_VALUE, 100.0f, true);
+    unit.HandleStatModifier(UNIT_MOD_RESISTANCE_FROST, TOTAL_VALUE, 20.0f, true);
+    REQUIRE(unit.GetResistance(SPELL_SCHOOL_FROST) == 120);
+
+    SECTION("total percent")
+    {
+        REQUIRE(scene.Cast(unit, 1203, unit) == SPELL_CAST_OK);
+        scene.Tick(100ms);
+        // (100 + 20) * 1.5
+        CHECK(unit.GetResistance(SPELL_SCHOOL_FROST) == 180);
+    }
+    SECTION("base percent")
+    {
+        REQUIRE(scene.Cast(unit, 1204, unit) == SPELL_CAST_OK);
+        scene.Tick(100ms);
+        // 100 * 1.5 + 20
+        CHECK(unit.GetResistance(SPELL_SCHOOL_FROST) == 170);
+    }
+}
+
+TEST_CASE("Aura: a base resistance aura adds to the base value", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1205, SPELL_AURA_MOD_BASE_RESISTANCE, 40, SPELL_SCHOOL_MASK_NATURE);
+    auto& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+
+    REQUIRE(scene.Cast(unit, 1205, unit) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    CHECK(unit.GetModifierValue(UNIT_MOD_RESISTANCE_NATURE, BASE_VALUE) == 40.0f);
+    CHECK(unit.GetResistance(SPELL_SCHOOL_NATURE) == 40);
+}
+
+TEST_CASE("Aura: a stat aura raises one stat, or every stat with misc value -1", "[world][spells]")
+{
+    Scene scene;
+    SelfAura(scene, 1206, SPELL_AURA_MOD_STAT, 20, STAT_AGILITY);
+    SelfAura(scene, 1207, SPELL_AURA_MOD_STAT, 15, -1);
+    auto& unit = scene.Creature("Target").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateStat(STAT_AGILITY, 40.0f);
+    unit.SetCreateStat(STAT_SPIRIT, 10.0f);
+    unit.UpdateStats(STAT_AGILITY);
+    unit.UpdateStats(STAT_SPIRIT);
+
+    SECTION("one stat")
+    {
+        REQUIRE(scene.Cast(unit, 1206, unit) == SPELL_CAST_OK);
+        scene.Tick(100ms);
+        CHECK(unit.GetStat(STAT_AGILITY) == 60.0f);
+        CHECK(unit.GetStat(STAT_SPIRIT) == 10.0f);
+    }
+    SECTION("every stat")
+    {
+        REQUIRE(scene.Cast(unit, 1207, unit) == SPELL_CAST_OK);
+        scene.Tick(100ms);
+        CHECK(unit.GetStat(STAT_AGILITY) == 55.0f);
+        CHECK(unit.GetStat(STAT_SPIRIT) == 25.0f);
+    }
+}
