@@ -619,3 +619,41 @@ TEST_CASE("Aura: a periodic energize restores its power type every period", "[wo
         CHECK(unit.GetPower(POWER_MANA) == 0);
     }
 }
+
+TEST_CASE("Aura: a school absorb shield soaks damage of its school until it breaks", "[world][spells]")
+{
+    Scene scene;
+    scene.AddSpell(1228).SetDirectDamage(200);    // shadow, the row default
+    SelfAura(scene, 1229, SPELL_AURA_SCHOOL_ABSORB, 300, SPELL_SCHOOL_MASK_SHADOW);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+    REQUIRE(scene.Cast(raider, 1229, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(raider, HasAura(1229));
+
+    REQUIRE(scene.Cast(boss, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    CHECK_THAT(raider, HasHealth(10'000));
+    CHECK_THAT(raider, HasAura(1229));
+
+    REQUIRE(scene.Cast(boss, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    // the last 100 of the shield, then 100 damage
+    CHECK_THAT(raider, HasHealth(9'900));
+    CHECK_THAT(raider, !HasAura(1229));
+}
+
+TEST_CASE("Aura: a school absorb shield ignores other schools", "[world][spells]")
+{
+    Scene scene;
+    scene.AddSpell(1228).SetDirectDamage(200);
+    SelfAura(scene, 1230, SPELL_AURA_SCHOOL_ABSORB, 300, SPELL_SCHOOL_MASK_FIRE);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+    REQUIRE(scene.Cast(raider, 1230, raider) == SPELL_CAST_OK);
+    REQUIRE(scene.Cast(boss, 1228, raider) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+
+    CHECK_THAT(raider, HasHealth(9'800));
+    CHECK_THAT(raider, HasAura(1230));
+}
