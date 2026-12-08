@@ -441,3 +441,56 @@ TEST_CASE("Aura: a silence stops a silenceable cast", "[world][spells]")
     scene.RunFor(4s);
     CHECK_THAT(raider, HasHealth(10'000));
 }
+
+TEST_CASE("Aura: pacify and pacify-silence set their unit flags until removed", "[world][spells]")
+{
+    Scene scene;
+    EnemyAura(scene, 1220, SPELL_AURA_MOD_PACIFY);
+    EnemyAura(scene, 1221, SPELL_AURA_MOD_PACIFY_SILENCE);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& raider = scene.Creature("Raider").SetSide(Side::Raid).SetPositionNear(boss, 10.0f).Spawn();
+
+    SECTION("pacify")
+    {
+        REQUIRE(scene.Cast(raider, 1220, boss) == SPELL_CAST_OK);
+        scene.Tick(100ms);
+        CHECK(boss.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PACIFIED));
+        CHECK_FALSE(boss.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SILENCED));
+
+        boss.RemoveAurasDueToSpell(1220);
+        CHECK_FALSE(boss.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PACIFIED));
+    }
+    SECTION("pacify and silence")
+    {
+        REQUIRE(scene.Cast(raider, 1221, boss) == SPELL_CAST_OK);
+        scene.Tick(100ms);
+        CHECK(boss.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PACIFIED));
+        CHECK(boss.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SILENCED));
+    }
+}
+
+TEST_CASE("Aura: a feared victim stays the victim", "[world][spells]")
+{
+    // 2.3.0: fear no longer suppresses threat (Aura::HandleModFear)
+    Scene scene;
+    EnemyAura(scene, 1222, SPELL_AURA_MOD_FEAR);
+    auto& boss = scene.Creature("Boss").Spawn();
+    auto& tank = scene.Creature("Tank").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    auto& healer = scene.Creature("Healer").SetSide(Side::Raid).SetPositionNear(boss, 2.0f).Spawn();
+    ThreatManager& threat = boss.getThreatManager();
+    threat.addThreatDirectly(&tank, 1000.0f, false);
+    threat.addThreatDirectly(&healer, 100.0f, false);
+    // The raiders are creatures too: one with nothing on its own threat list leaves combat and
+    // takes its threat off the boss.
+    tank.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+    healer.getThreatManager().addThreatDirectly(&boss, 1.0f, false);
+
+    REQUIRE(scene.Cast(boss, 1222, tank) == SPELL_CAST_OK);
+    scene.Tick(100ms);
+    REQUIRE_THAT(tank, HasAura(1222));
+    CHECK(tank.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING));
+    CHECK(threat.getHostileTarget() == &tank);
+
+    tank.RemoveAurasDueToSpell(1222);
+    CHECK_FALSE(tank.HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING));
+}
