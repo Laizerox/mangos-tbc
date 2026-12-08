@@ -411,3 +411,36 @@ TEST_CASE("Unit: melee against the same level misses, is dodged and parried 5%",
     CHECK(mob.CalculateEffectiveParryChance(&raider, BASE_ATTACK, nullptr) == 5.0f);
     CHECK(mob.CalculateEffectiveParryChance(&raider, RANGED_ATTACK, nullptr) == 0.0f);
 }
+
+TEST_CASE("Unit: spells miss 4% at the same level and 17% against a mob three levels higher", "[world][unit]")
+{
+    // 1% per level up to 2 levels, then 11% per level against NPCs (Unit::CalculateSpellMissChance)
+    Scene scene;
+    SpellRow& bolt = scene.AddSpell(1228).SetDirectDamage(200);
+    bolt.GetEntry().AttributesEx3 = 0;    // the row default is always hit
+    auto& caster = scene.Creature("Caster").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto missAgainst = [&](uint32 level)
+    {
+        auto& mob = scene.Creature("Mob").SetLevel(level).SetPositionNear(caster, 10.0f).Spawn();
+        return caster.CalculateSpellMissChance(&mob, SPELL_SCHOOL_MASK_SHADOW, &bolt.GetEntry());
+    };
+
+    CHECK(missAgainst(60) == 4.0f);
+    CHECK(missAgainst(61) == 5.0f);
+    CHECK(missAgainst(62) == 6.0f);
+    CHECK(missAgainst(63) == 17.0f);
+    CHECK(missAgainst(64) == 28.0f);
+    // never below the 1% that cannot be avoided
+    CHECK(missAgainst(50) == 1.0f);
+}
+
+TEST_CASE("Unit: an always hit spell cannot miss", "[world][unit]")
+{
+    Scene scene;
+    SpellRow& bolt = scene.AddSpell(1228).SetDirectDamage(200);
+    auto& caster = scene.Creature("Caster").SetSide(Side::Raid).SetLevel(60).Spawn();
+    auto& mob = scene.Creature("Mob").SetLevel(63).SetPositionNear(caster, 10.0f).Spawn();
+    REQUIRE(bolt.GetEntry().HasAttribute(SPELL_ATTR_EX3_ALWAYS_HIT));
+
+    CHECK(caster.CalculateSpellMissChance(&mob, SPELL_SCHOOL_MASK_SHADOW, &bolt.GetEntry()) == 0.0f);
+}
