@@ -532,3 +532,62 @@ TEST_CASE("SpellMgr: a cast with range index 13 ignores line of sight", "[unit][
     row.GetEntry().rangeIndex = 13;
     CHECK(IsIgnoreLosSpellCast(&row.GetEntry()));
 }
+
+TEST_CASE("SpellMgr: a mechanic mask has bit mechanic - 1", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+    entry.Mechanic = MECHANIC_CHARM;                          // 1 -> 0x001
+    entry.EffectMechanic[EFFECT_INDEX_1] = MECHANIC_ROOT;     // 7 -> 0x040
+    entry.EffectMechanic[EFFECT_INDEX_2] = MECHANIC_STUN;     // 12 -> 0x800
+
+    CHECK(GetAllSpellMechanicMask(&entry) == 0x841u);
+    CHECK(GetSpellMechanicMask(&entry, EFFECT_MASK_INDEX_1) == 0x041u);
+    CHECK(GetSpellMechanicMask(&entry, 0) == 0x001u);
+
+    SpellRow none(2);
+    CHECK(GetAllSpellMechanicMask(&none.GetEntry()) == 0u);
+}
+
+TEST_CASE("SpellMgr: an effect mechanic falls back to the spell mechanic", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+    CHECK(GetEffectMechanic(&entry, EFFECT_INDEX_0) == MECHANIC_NONE);
+
+    entry.Mechanic = MECHANIC_STUN;
+    entry.EffectMechanic[EFFECT_INDEX_1] = MECHANIC_ROOT;
+
+    CHECK(GetEffectMechanic(&entry, EFFECT_INDEX_0) == MECHANIC_STUN);
+    CHECK(GetEffectMechanic(&entry, EFFECT_INDEX_1) == MECHANIC_ROOT);
+}
+
+TEST_CASE("SpellMgr: allowed mechanics come from mechanic immunity auras", "[unit][spells]")
+{
+    SpellRow row(1);
+    SpellEntry& entry = row.GetEntry();
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    entry.EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MECHANIC_IMMUNITY;
+    entry.EffectMiscValue[EFFECT_INDEX_0] = MECHANIC_STUN;    // 12 -> 0x800
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    entry.EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_MECHANIC_IMMUNITY_MASK;
+    entry.EffectMiscValue[EFFECT_INDEX_1] = 0x041;            // already a mask: charm and root
+
+    CHECK(GetAllowedMechanicMask(&entry) == 0x841u);
+
+    SECTION("an empty effect slot is skipped")
+    {
+        entry.Effect[EFFECT_INDEX_1] = SPELL_EFFECT_NONE;
+        CHECK(GetAllowedMechanicMask(&entry) == 0x800u);
+    }
+}
+
+TEST_CASE("SpellMgr: most auras are removed on stacking", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_0] = SPELL_AURA_MOD_STAT;
+    row.GetEntry().EffectApplyAuraName[EFFECT_INDEX_1] = SPELL_AURA_PERIODIC_DAMAGE;
+
+    CHECK_FALSE(IsAuraRemoveOnStacking(&row.GetEntry(), EFFECT_INDEX_0));
+    CHECK(IsAuraRemoveOnStacking(&row.GetEntry(), EFFECT_INDEX_1));
+}
