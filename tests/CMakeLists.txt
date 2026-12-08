@@ -21,6 +21,7 @@ add_executable(test_game
   game/Server/OpcodesTest.cpp
   game/Server/WorldSessionTest.cpp
   game/Spells/SpellAurasTest.cpp
+  game/Spells/SpellMgrTest.cpp
   game/Tools/FormulasTest.cpp
   shared/Auth/BigNumberTest.cpp
   shared/Auth/base32Test.cpp
