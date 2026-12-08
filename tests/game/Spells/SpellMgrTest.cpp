@@ -719,3 +719,74 @@ TEST_CASE("SpellMgr: point and unit target modes", "[unit][spells]")
     CHECK_FALSE(IsUnitTargetTarget(TARGET_UNIT_CASTER));
     CHECK_FALSE(IsUnitTargetTarget(TARGET_LOCATION_DATABASE));
 }
+
+TEST_CASE("SpellMgr: a spell with script unit target", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_DUMMY, TARGET_UNIT_ENEMY, 0);
+    CHECK_FALSE(IsSpellWithScriptUnitTarget(&row.GetEntry()));
+
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_DUMMY, TARGET_UNIT_SCRIPT_NEAR_CASTER, 0);
+    CHECK(IsSpellWithScriptUnitTarget(&row.GetEntry()));
+
+    SECTION("an empty effect slot is skipped")
+    {
+        row.GetEntry().Effect[EFFECT_INDEX_1] = SPELL_EFFECT_NONE;
+        CHECK_FALSE(IsSpellWithScriptUnitTarget(&row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: a spell with caster source targets only", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    row.SetEffect(EFFECT_INDEX_1, SPELL_EFFECT_SCHOOL_DAMAGE, TARGET_ENUM_UNITS_ENEMY_IN_CONE_24, 10);
+    CHECK(IsSpellWithCasterSourceTargetsOnly(&row.GetEntry()));
+
+    SECTION("a unit target in target B")
+    {
+        row.GetEntry().EffectImplicitTargetB[EFFECT_INDEX_1] = TARGET_UNIT_ENEMY;
+        CHECK_FALSE(IsSpellWithCasterSourceTargetsOnly(&row.GetEntry()));
+    }
+    SECTION("an effect with no target at all")
+    {
+        row.SetEffect(EFFECT_INDEX_2, SPELL_EFFECT_DUMMY, TARGET_NONE, 0);
+        CHECK_FALSE(IsSpellWithCasterSourceTargetsOnly(&row.GetEntry()));
+    }
+}
+
+TEST_CASE("SpellMgr: single unit target modes are checked at cast, caster modes are not", "[unit][spells]")
+{
+    CHECK(IsCheckCastTarget(TARGET_UNIT_ENEMY));
+    CHECK(IsCheckCastTarget(TARGET_UNIT_FRIEND));
+    CHECK_FALSE(IsCheckCastTarget(TARGET_UNIT_CASTER));
+    CHECK_FALSE(IsCheckCastTarget(TARGET_UNIT_ENEMY_NEAR_CASTER));
+    CHECK_FALSE(IsCheckCastTarget(TARGET_UNIT_SCRIPT_NEAR_CASTER));
+    CHECK_FALSE(IsCheckCastTarget(TARGET_ENUM_UNITS_ENEMY_AOE_AT_SRC_LOC));
+}
+
+TEST_CASE("SpellMgr: HasSpellTarget looks at target A only", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_2, SPELL_EFFECT_DUMMY, TARGET_UNIT_FRIEND, 0);
+    row.GetEntry().EffectImplicitTargetB[EFFECT_INDEX_0] = TARGET_UNIT_ENEMY;
+
+    CHECK(HasSpellTarget(&row.GetEntry(), TARGET_UNIT_FRIEND));
+    CHECK_FALSE(HasSpellTarget(&row.GetEntry(), TARGET_UNIT_ENEMY));
+}
+
+TEST_CASE("SpellMgr: a spell requires a target when any mode is a unit target", "[unit][spells]")
+{
+    SpellRow row(1);
+    row.SetEffect(EFFECT_INDEX_0, SPELL_EFFECT_APPLY_AURA, TARGET_UNIT_CASTER, 0);
+    CHECK_FALSE(IsSpellRequireTarget(&row.GetEntry()));
+    CHECK_FALSE(HasMissingTargetFromClient(&row.GetEntry()));
+
+    row.GetEntry().EffectImplicitTargetB[EFFECT_INDEX_2] = TARGET_UNIT_ENEMY;
+    CHECK(IsSpellRequireTarget(&row.GetEntry()));
+    // the client only sends a target when effect 0 target A asks for one
+    CHECK(HasMissingTargetFromClient(&row.GetEntry()));
+
+    row.GetEntry().EffectImplicitTargetA[EFFECT_INDEX_0] = TARGET_UNIT_ENEMY;
+    CHECK_FALSE(HasMissingTargetFromClient(&row.GetEntry()));
+}
