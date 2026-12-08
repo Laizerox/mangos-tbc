@@ -157,3 +157,41 @@ TEST_CASE("Creature: attack power mods and multiplier have their own fields", "[
     CHECK(int16(unit.GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 1)) == -30);
     CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_ATTACK_POWER_MULTIPLIER), WithinAbs(0.1, 0.0001));
 }
+
+TEST_CASE("Creature: melee damage is weapon damage plus attack power / 14 through the damage modifiers", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    TestCreature& unit = scene.Creature("Fighter").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 100.0f);
+    unit.SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 200.0f);
+    unit.UpdateDamagePhysical(BASE_ATTACK);
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MINDAMAGE), WithinAbs(100.0, 0.001));
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MAXDAMAGE), WithinAbs(200.0, 0.001));
+
+    // 140 attack power adds 140 / 14 = 10
+    unit.HandleStatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, 140.0f, true);
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MINDAMAGE), WithinAbs(110.0, 0.001));
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MAXDAMAGE), WithinAbs(210.0, 0.001));
+
+    unit.HandleStatModifier(UNIT_MOD_DAMAGE_MAINHAND, TOTAL_PCT, 50.0f, true);
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MINDAMAGE), WithinAbs(165.0, 0.001));
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MAXDAMAGE), WithinAbs(315.0, 0.001));
+}
+
+TEST_CASE("Creature: ranged damage uses ranged attack power", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    TestCreature& unit = scene.Creature("Archer").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetBaseWeaponDamage(RANGED_ATTACK, MINDAMAGE, 50.0f);
+    unit.SetBaseWeaponDamage(RANGED_ATTACK, MAXDAMAGE, 70.0f);
+
+    unit.HandleStatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, 280.0f, true);
+    unit.HandleStatModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_VALUE, 70.0f, true);
+    // 70 / 14 = 5; the melee attack power does not count
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MINRANGEDDAMAGE), WithinAbs(55.0, 0.001));
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_MAXRANGEDDAMAGE), WithinAbs(75.0, 0.001));
+}
