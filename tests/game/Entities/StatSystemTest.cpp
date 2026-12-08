@@ -19,6 +19,7 @@
 #include "support/scene/Scene.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 using namespace MaNGOS::Test;
 
@@ -97,4 +98,62 @@ TEST_CASE("Creature: a fixed max health ignores the health modifiers", "[world][
     unit.HandleStatModifier(UNIT_MOD_HEALTH, TOTAL_PCT, 50.0f, true);
 
     CHECK(unit.GetMaxHealth() == 5000);
+}
+
+TEST_CASE("Unit: max mana is create mana through the mana modifiers", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Caster").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateMana(1000);
+
+    unit.HandleStatModifier(UNIT_MOD_MANA, TOTAL_VALUE, 500.0f, true);
+    CHECK(unit.GetMaxPower(POWER_MANA) == 1500);
+
+    unit.HandleStatModifier(UNIT_MOD_MANA, BASE_PCT, 20.0f, true);
+    // 1000 * 1.2 + 500
+    CHECK(unit.GetMaxPower(POWER_MANA) == 1700);
+}
+
+TEST_CASE("Unit: a creature has no create rage", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Brute").Spawn();
+    unit.SetCanModifyStats(true);
+
+    unit.HandleStatModifier(UNIT_MOD_RAGE, BASE_PCT, 50.0f, true);
+    CHECK(unit.GetMaxPower(POWER_RAGE) == 0);
+
+    unit.HandleStatModifier(UNIT_MOD_RAGE, TOTAL_VALUE, 100.0f, true);
+    CHECK(unit.GetMaxPower(POWER_RAGE) == 100);
+}
+
+TEST_CASE("Creature: a warrior gets two melee attack power per strength above its create strength", "[world][unit]")
+{
+    Scene scene;
+    TestCreature& unit = scene.Creature("Fighter").Spawn();
+    unit.SetCanModifyStats(true);
+    unit.SetCreateStat(STAT_STRENGTH, 50.0f);
+    unit.UpdateStats(STAT_STRENGTH);
+    REQUIRE(unit.GetInt32Value(UNIT_FIELD_ATTACK_POWER) == 0);
+
+    unit.HandleStatModifier(UNIT_MOD_STAT_STRENGTH, BASE_VALUE, 30.0f, true);
+    // (80 - 50) * 2
+    CHECK(unit.GetInt32Value(UNIT_FIELD_ATTACK_POWER) == 60);
+}
+
+TEST_CASE("Creature: attack power mods and multiplier have their own fields", "[world][unit]")
+{
+    using Catch::Matchers::WithinAbs;
+    Scene scene;
+    TestCreature& unit = scene.Creature("Fighter").Spawn();
+    unit.SetCanModifyStats(true);
+
+    unit.HandleStatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, 100.0f, true);
+    unit.HandleStatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, -30.0f, true);
+    unit.HandleStatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_PCT, 10.0f, true);
+
+    CHECK(int16(unit.GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 0)) == 100);
+    CHECK(int16(unit.GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 1)) == -30);
+    CHECK_THAT(unit.GetFloatValue(UNIT_FIELD_ATTACK_POWER_MULTIPLIER), WithinAbs(0.1, 0.0001));
 }
