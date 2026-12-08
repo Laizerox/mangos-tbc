@@ -32,6 +32,7 @@ add_executable(test_game
   shared/Config/ConfigTest.cpp
   shared/Util/ByteBufferTest.cpp
   shared/Util/TimerTest.cpp
+  shared/Util/UniqueTrackablePtrTest.cpp
   shared/Util/UtilTest.cpp
   support/catch/Main.cpp
 )
